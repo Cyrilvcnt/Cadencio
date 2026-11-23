@@ -8,11 +8,11 @@ import {localDatabase} from "../scripts/local-db.mjs";
 import {createHandler} from "../server/index.js";
 
 test("a V15 database retains account, profile, plan, goals, calendar and activities across V16 restarts",async()=>{
-  const folder=mkdtempSync(join(tmpdir(),"rythelo-migration-"));
-  const file=join(folder,"rythelo.sqlite");
+  const folder=mkdtempSync(join(tmpdir(),"cadens-migration-"));
+  const file=join(folder,"cadens.sqlite");
   try {
     const old=new DatabaseSync(file);
-    for (const migration of ["0000_rythelo.sql","0001_checkout.sql","0002_training_calendar.sql"]) {
+    for (const migration of ["0000_cadens.sql","0001_checkout.sql","0002_training_calendar.sql"]) {
       old.exec(readFileSync(new URL("../drizzle/"+migration,import.meta.url),"utf8"));
     }
     old.exec("PRAGMA user_version=3");

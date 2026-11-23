@@ -7,8 +7,8 @@ import {scheduledDate} from "./premium-model.js";
 import {escapeHtml, renderWorkout} from "./workout.js";
 
 (() => {
-  const STORAGE_KEY = "velopulse_local_v7";
-  const USERS_KEY = "velopulse_local_users_v7";
+  const STORAGE_KEY = "cadens_local_v7";
+  const USERS_KEY = "cadens_local_users_v7";
 
   const PAGE_NAMES = {
     dashboard: "Tableau de bord",
@@ -93,7 +93,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     const response = await fetch(path, options);
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error(result.error || "Le serveur Rythélo est momentanément indisponible.");
+      const error = new Error(result.error || "Le serveur Cadens est momentanément indisponible.");
       error.status = response.status;
       throw error;
     }
@@ -1023,7 +1023,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     document.getElementById("profile-place").value = profile.ridingPlace || "both";
     document.getElementById("profile-reference").value = profile.referenceMinutes ?? "";
     document.getElementById("profile-speed").value = profile.referenceSpeed ?? "";
-    document.getElementById("storage-explained").textContent = authConfig.local ? "Sur cet ordinateur, le serveur enregistre ton compte et ton carnet dans la base SQLite .local-data/rythelo.sqlite. Effacer les cookies ferme ta session. Reconnecte-toi sur le même serveur pour retrouver tes sorties." : "Ton carnet est conservé dans la base en ligne D1. Le même compte sur ce site retrouve les mêmes données sur un autre appareil. Effacer les cookies te déconnecte.";
+    document.getElementById("storage-explained").textContent = authConfig.local ? "Sur cet ordinateur, le serveur enregistre ton compte et ton carnet dans la base SQLite .local-data/cadens.sqlite. Effacer les cookies ferme ta session. Reconnecte-toi sur le même serveur pour retrouver tes sorties." : "Ton carnet est conservé dans la base en ligne D1. Le même compte sur ce site retrouve les mêmes données sur un autre appareil. Effacer les cookies te déconnecte.";
     document.getElementById("first-name").value = profile.name || "";
     document.getElementById("profile-physio").checked = Boolean(profile.allowPhysiology);
     document.getElementById("legacy-import-box").hidden = !importCandidate;
@@ -1414,8 +1414,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     const register = mode === "register";
     const link = mode === "link" || mode === "reset";
     const sites = authConfig.mode === "sites";
-    document.getElementById("auth-title").textContent = sites ? "Ton espace Rythélo privé" : register ? "Créer mon compte" : mode==="reset" ? "Retrouver mon mot de passe" : mode==="link" ? "Connexion par lien" : "Me connecter";
-    document.getElementById("auth-intro").textContent = sites ? "Cet aperçu utilise ton identité ChatGPT. Sur la version autonome, le compte Rythélo utilise ton e-mail et ton mot de passe." : register ? "Choisis un mot de passe, puis confirme ton adresse pour ouvrir ton carnet." : link ? "Un lien personnel permet de confirmer ton adresse." : "Retrouve ton programme, tes objectifs et tes sorties.";
+    document.getElementById("auth-title").textContent = sites ? "Ton espace Cadens privé" : register ? "Créer mon compte" : mode==="reset" ? "Retrouver mon mot de passe" : mode==="link" ? "Connexion par lien" : "Me connecter";
+    document.getElementById("auth-intro").textContent = sites ? "Cet aperçu utilise ton identité ChatGPT. Sur la version autonome, le compte Cadens utilise ton e-mail et ton mot de passe." : register ? "Choisis un mot de passe, puis confirme ton adresse pour ouvrir ton carnet." : link ? "Un lien personnel permet de confirmer ton adresse." : "Retrouve ton programme, tes objectifs et tes sorties.";
     const pass=document.getElementById("auth-password");
     pass.disabled=sites || link;
     pass.value="";
@@ -1787,7 +1787,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     try {
       if (!await syncAccountData()) throw new Error("Enregistre tes modifications avant de demander un conseil.");
       const result = await api("/api/coach", "POST");
-      advice.textContent = (result.source === "gemini" ? "Gemini a sélectionné ce conseil. " : "Conseil Rythélo. ") + result.advice;
+      advice.textContent = (result.source === "gemini" ? "Gemini a sélectionné ce conseil. " : "Conseil Cadens. ") + result.advice;
     } catch (error) { advice.textContent = error.message; }
     finally { button.disabled = false; }
   });
@@ -1816,7 +1816,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
 
   document.getElementById("help-button").addEventListener("click", () => {
     showModal(
-      "Bienvenue sur Rythélo",
+      "Bienvenue sur Cadens",
       "Ouvre Mon programme pour préparer ton cycle. Dans Calendrier, place tes séances aux jours qui te conviennent. Après avoir roulé, ajoute ta sortie puis choisis la séance correspondante. Le profil indique où ton carnet est sauvegardé."
     );
   });
@@ -1835,7 +1835,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     }
 
     const lines = [
-      "RYTHÉLO — MON PROGRAMME",
+      "CADENS — MON PROGRAMME",
       `Objectif : ${getObjectiveTitle()}`,
       state.plan.summary,
       ""
@@ -1864,7 +1864,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "rythelo-mon-programme.txt";
+    link.download = "cadens-mon-programme.txt";
     link.click();
     URL.revokeObjectURL(url);
     toast("Programme exporté.");
@@ -1909,7 +1909,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "rythelo-historique.csv";
+    link.download = "cadens-historique.csv";
     link.click();
     URL.revokeObjectURL(url);
     toast("Historique exporté.");
@@ -1917,7 +1917,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
 
   document.getElementById("backup-export").addEventListener("click", () => {
     const payload = {
-      app: "Rythélo",
+      app: "Cadens",
       version: 16,
       exportedAt: new Date().toISOString(),
       data: {profile: state.profile, plan: state.plan, planArchives: state.planArchives, completed: state.completed, goals: state.goals, schedule: state.schedule}
@@ -1926,7 +1926,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `rythelo-sauvegarde-${formatDateForInput(new Date())}.json`;
+    link.download = `cadens-sauvegarde-${formatDateForInput(new Date())}.json`;
     link.click();
     URL.revokeObjectURL(url);
     toast("Sauvegarde téléchargée.");
@@ -1956,7 +1956,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
 
   function confirmRestore(candidate) {
     if (!candidate || !candidate.profile || !Array.isArray(candidate.completed)) {
-      showModal("Import impossible", "Le fichier ne ressemble pas à une sauvegarde de ton espace Rythélo.");
+      showModal("Import impossible", "Le fichier ne ressemble pas à une sauvegarde de ton espace Cadens.");
       return;
     }
     showModal("Restaurer cette sauvegarde ?", "Le profil, les programmes, les objectifs et les sorties de ce compte seront remplacés par le contenu du fichier. Tu peux d’abord télécharger une copie actuelle depuis le profil.",
@@ -1979,7 +1979,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
   });
 
   document.getElementById("reset-data").addEventListener("click", () => {
-    showModal("Supprimer ton compte Rythélo ?", "Ton profil, tes programmes, tes objectifs et tes sorties seront supprimés de Rythélo.", "Supprimer", async () => {
+    showModal("Supprimer ton compte Cadens ?", "Ton profil, tes programmes, tes objectifs et tes sorties seront supprimés de Cadens.", "Supprimer", async () => {
       try {
         if (pendingSync) await pendingSync;
         clearTimeout(saveTimer);
@@ -2089,10 +2089,10 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     collapseButton.title=compact?"Développer la barre latérale":"Réduire la barre latérale";
     collapseButton.setAttribute("aria-label",collapseButton.title);
   }
-  try {setSidebar(localStorage.getItem("rythelo-menu-compact")==="yes");} catch {setSidebar(false);}
+  try {setSidebar(localStorage.getItem("cadens-menu-compact")==="yes");} catch {setSidebar(false);}
   collapseButton.addEventListener("click",()=>{
     const compact=!appShell.classList.contains("compact-menu");setSidebar(compact);
-    try {localStorage.setItem("rythelo-menu-compact",compact?"yes":"no");} catch {}
+    try {localStorage.setItem("cadens-menu-compact",compact?"yes":"no");} catch {}
   });
   void initialiseAccount();
 })();

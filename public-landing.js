@@ -1,7 +1,7 @@
 (() => {
   // marketing.js
-  var preferenceKey = "rythelo-campaign-permission";
-  var visitKey = "rythelo-campaign-visit";
+  var preferenceKey = "cadens-campaign-permission";
+  var visitKey = "cadens-campaign-visit";
   var allowedSources = /* @__PURE__ */ new Set(["google", "instagram", "strava", "club"]);
   var allowedCampaigns = /* @__PURE__ */ new Set(["recherche_velo", "sorties_longues", "lancement", "club_pilote"]);
   function campaignFields(source, campaign) {

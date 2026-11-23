@@ -1,5 +1,5 @@
-const preferenceKey = "rythelo-campaign-permission";
-const visitKey = "rythelo-campaign-visit";
+const preferenceKey = "cadens-campaign-permission";
+const visitKey = "cadens-campaign-visit";
 const allowedSources = new Set(["google", "instagram", "strava", "club"]);
 const allowedCampaigns = new Set(["recherche_velo", "sorties_longues", "lancement", "club_pilote"]);
 

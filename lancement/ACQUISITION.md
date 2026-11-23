@@ -1,4 +1,4 @@
-# Lancement de Rythélo
+# Lancement de Cadens
 
 ## Première diffusion
 
@@ -14,11 +14,11 @@ Commence avec des publications organiques et des clubs cyclistes. La page d’ar
 
 **Publication courte**
 
-> Ton plan vélo devrait-il changer après une sortie plus difficile que prévu ? Dans Rythélo, tu fixes un objectif, puis tes sorties et ton ressenti aident à ajuster la prochaine séance. Essaie l’exemple interactif avant de créer ton premier programme gratuit.
+> Ton plan vélo devrait-il changer après une sortie plus difficile que prévu ? Dans Cadens, tu fixes un objectif, puis tes sorties et ton ressenti aident à ajuster la prochaine séance. Essaie l’exemple interactif avant de créer ton premier programme gratuit.
 
 **Message pour un club qui souhaite présenter l’outil à ses membres**
 
-> Bonjour, Rythélo aide les cyclistes à préparer un cap avec un programme de séances détaillées. Chaque sortie peut être enregistrée avec sa distance, sa durée et son ressenti. Est-ce que quelques membres souhaiteraient tester le premier programme et nous dire où le suivi pourrait être amélioré ?
+> Bonjour, Cadens aide les cyclistes à préparer un cap avec un programme de séances détaillées. Chaque sortie peut être enregistrée avec sa distance, sa durée et son ressenti. Est-ce que quelques membres souhaiteraient tester le premier programme et nous dire où le suivi pourrait être amélioré ?
 
 ## Google Ads
 

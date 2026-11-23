@@ -120,7 +120,7 @@ export async function stravaReturn(env, user, url) {
   if (!Number.isSafeInteger(raw.athlete?.id)) throw new HttpError(502,"Strava n’a pas retourné le compte autorisé.");
   const athlete = String(raw.athlete.id);
   const existing = await env.DB.prepare("SELECT user_id FROM strava_connections WHERE athlete_id=?").bind(athlete).first();
-  if (existing && existing.user_id !== user.id) throw new HttpError(409,"Ce compte Strava est déjà lié à un espace Rythélo.");
+  if (existing && existing.user_id !== user.id) throw new HttpError(409,"Ce compte Strava est déjà lié à un espace Cadens.");
   await env.DB.prepare("INSERT INTO strava_connections (user_id,athlete_id,tokens,updated_at,connected_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET athlete_id=excluded.athlete_id,tokens=excluded.tokens,updated_at=excluded.updated_at,connected_at=excluded.connected_at,last_view=NULL,refresh_until=0")
     .bind(user.id,athlete,await seal(env,user.id,validBundle(raw)),Date.now(),Date.now()).run();
 }

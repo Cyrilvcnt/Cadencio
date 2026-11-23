@@ -326,7 +326,7 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
     const url = URL.createObjectURL(new Blob([calendar], {type: "text/calendar;charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "rythelo-seances.ics";
+    link.download = "cadens-seances.ics";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });

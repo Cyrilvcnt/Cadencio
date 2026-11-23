@@ -78,13 +78,13 @@ function foldCalendarLine(line) {
 
 export function exportCalendar(sessions, schedule, now = new Date()) {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Rythélo//Calendrier vélo//FR", "CALSCALE:GREGORIAN"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Cadens//Calendrier vélo//FR", "CALSCALE:GREGORIAN"];
   for (const session of sessions) {
     const date = dateKey(scheduledDate(schedule, session.id));
     if (!date) continue;
     const identity = encodeURIComponent(session.id);
     const description = [session.duration + " min", session.intensity, session.focus].filter(Boolean).join(" · ");
-    lines.push("BEGIN:VEVENT", "UID:" + identity + "@rythelo",
+    lines.push("BEGIN:VEVENT", "UID:" + identity + "@cadens",
       "DTSTAMP:" + stamp, "DTSTART;VALUE=DATE:" + date.replaceAll("-", ""),
       "DTEND;VALUE=DATE:" + shiftDay(date, 1).replaceAll("-", ""),
       "SUMMARY:" + calendarText(session.title), "DESCRIPTION:" + calendarText(description), "END:VEVENT");

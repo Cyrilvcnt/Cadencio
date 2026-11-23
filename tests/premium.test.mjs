@@ -56,7 +56,7 @@ test("dates in Paris and weighted speed feed the comparison and iCalendar export
   assert.deepEqual(comparePeriods(rides, a, b).map(stats => stats.speed), [20, 20]);
   assert.equal(comparePeriods(rides, {...a, start: "2026-11-26"}, b), null);
   assert.equal(weekStart("2026-11-22"), "2026-11-16");
-  const files = exportCalendar([{id: "rythelo-test", title: "Souplesse, puis récupération", duration: 42}], {"rythelo-test":"2026-11-23"}, new Date("2026-11-22T12:00:00Z"));
+  const files = exportCalendar([{id: "cadens-test", title: "Souplesse, puis récupération", duration: 42}], {"cadens-test":"2026-11-23"}, new Date("2026-11-22T12:00:00Z"));
   assert.match(files, /DTSTART;VALUE=DATE:20261123\r\nDTEND;VALUE=DATE:20261124/);
   assert.ok(files.includes("SUMMARY:Souplesse\\, puis récupération"));
 });
