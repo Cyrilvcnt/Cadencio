@@ -1,0 +1,43 @@
+/* Le même carnet de séance sert d’exemple sur la vitrine et accompagne le cycliste dans son espace. */
+.workout-overview {
+  display: grid;
+  gap: .7rem;
+  padding: .8rem;
+  border: 1px solid #dbe5f0;
+  border-radius: 12px;
+  background: #f1f5fa;
+  color: #172d4b;
+  container: workout / inline-size;
+}
+.workout-overview h4, .workout-overview h5 { margin: 0; font: 800 1rem/1.22 var(--head, system-ui); letter-spacing: -.027em; }
+.workout-overview-title { display: flex; gap: .6rem; justify-content: space-between; align-items: baseline; }
+.workout-overview-title > strong { color: #31599a; font-size: .95rem; white-space: nowrap; }
+.workout-volume { display: grid; gap: 3px; height: 8px; }
+.workout-volume > span { border-radius: 3px; }
+.workout-color-warmup { background: #de874a; }
+.workout-color-main { background: #486fc1; }
+.workout-color-cooldown { background: #5396a2; }
+.workout-overview .workout-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.workout-step { min-width: 0; display: grid; align-content: start; gap: .36rem; padding: .65rem .72rem; border: 1px solid #d6e1ef; border-radius: 9px; background: #fff; }
+.workout-step-top { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.workout-step-top .phase-dot { width: 9px; height: 5px; border-radius: 1px; transform: skewX(-22deg); }
+.workout-step-duration { font-size: .875rem; font-weight: 750; color: #455d76; margin-left: auto; white-space: nowrap; }
+.interval-group { display: grid; gap: .28rem; min-width: 0; }
+.interval-loop { padding: .38rem .53rem; border-left: 3px solid #7c99ce; border-radius: 2px 7px 7px 2px; background: #edf2fc; }
+.interval-count { font-size: .9rem; font-weight: 800; color: #24477f; }
+.interval-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: .35rem; font-size: .94rem; line-height: 1.33; }
+.interval-row strong { font-weight: 700; overflow-wrap: anywhere; }
+.interval-duration, .interval-effort { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.interval-duration { min-width: 2.55rem; color: #385477; }
+.interval-effort { color: #436080; font-size: .875rem; }
+.workout-instructions { color: #405975; font-size: .92rem; }
+.workout-instructions summary { width: fit-content; padding: .39rem .15rem .39rem 0; min-height: 34px; color: #27509a; font-weight: 750; cursor: pointer; }
+.workout-instructions summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.workout-instructions[open] { border-top: 1px solid #dbe5f0; }
+.workout-instructions p, .workout-instructions ul { margin: .15rem 0 .3rem; }
+.workout-instructions ul { padding-left: 1.1rem; }
+.workout-instructions li + li { margin-top: .28rem; }
+@container workout (min-width: 725px) {
+  .workout-overview .workout-steps { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
+}
+@media (pointer: coarse) { .workout-instructions summary { min-height: 42px; padding-top: .54rem; } }

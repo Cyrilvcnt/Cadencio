@@ -1,92 +1,99 @@
-# VéloPulse — version 1.0 (HTML, CSS et JavaScript séparés, sans Node.js)
+# Rythélo V16
 
-Cette version peut être utilisée en local sans installer Node.js ni npm.
+Rythélo est un carnet d’entraînement vélo. L’offre gratuite inclut le premier programme, son adaptation, la planification des séances, un objectif actif et un mois d’historique détaillé. Les comptes ayant déjà davantage de données les conservent. Premium ajoute les cycles supplémentaires, jusqu’à dix objectifs actifs, douze mois d’historique détaillé, les comparaisons, le minuteur et les exports de planning, de programme et de sorties.
 
-## Démarrer le site sur ton ordinateur
+## Installation sous Windows
 
-1. Décompresse le ZIP.
-2. Ouvre le dossier `velopulse-site-v10`.
-3. Double-clique sur `index.html`.
-4. Le site s'ouvre dans ton navigateur.
+1. Fais un clic droit sur le ZIP, choisis **Extraire tout**, puis ouvre le dossier intérieur qui contient `package.json`.
+2. Double-clique sur `index.html` pour explorer la vitrine. La photo, les polices, le CSS et le JavaScript de présentation sont livrés avec des chemins relatifs. Le fichier classique `public-landing.js` contient les interactions de la vitrine.
+3. Installe Node.js LTS 22.13 ou plus récent depuis [nodejs.org](https://nodejs.org/fr/download). Double-clique sur **LANCER-RYTHELO.cmd** pour démarrer l’application et ouvrir le navigateur. Tu peux aussi ouvrir PowerShell ou l’invite de commandes dans le dossier qui contient `package.json` et exécuter directement `node scripts/dev.mjs`.
+4. Ouvre http://127.0.0.1:4173/. Conserve la fenêtre du serveur ouverte. Crée ton compte avec une adresse et un mot de passe de 12 à 128 caractères. Le lien de confirmation s’affiche dans la page en mode local. La connexion suivante utilise ton mot de passe. Un lien permet de récupérer l’accès.
+5. Arrête le serveur avec **Ctrl + C**. En cas de port déjà occupé, ferme la précédente instance ou utilise `node scripts/dev.mjs --port 4180`, puis ouvre http://127.0.0.1:4180/.
 
-Le code est maintenant séparé pour que tu puisses le consulter et le modifier facilement :
-- `index.html` : la structure et le contenu des pages ;
-- `style.css` : les couleurs, espacements, tailles et mise en page ;
-- `script.js` : les interactions, comptes locaux, programmes, objectifs, activités et sauvegardes ;
-- `assets/` : les images utilisées sur le site ;
-- `functions/` : la fonction serveur utilisée pour la génération IA une fois le site publié sur Cloudflare Pages.
+Le lancement local utilise les modules intégrés à Node.js. Le paquet téléchargé inclut déjà le script de présentation compilé. Pour reconstruire les fichiers après modification ou préparer un hébergement, lance ces commandes dans le même dossier.
 
-Les programmes de démonstration, les profils locaux, les activités, les objectifs et les statistiques fonctionnent dans le navigateur.
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run build
+```
 
-## Enregistrer les données dans un fichier sur l'ordinateur
+Le fichier **guide.html** contient le guide d’utilisation hors ligne.
 
-1. Crée un compte ou connecte-toi à VéloPulse.
-2. Pendant la création du profil, ou plus tard dans **Profil**, repère la zone **Fichier de données de VéloPulse**.
-3. Clique sur **Choisir mon fichier de données** ou **Choisir / reconnecter le fichier**.
-4. Dans la fenêtre qui s'ouvre, choisis l'emplacement et le nom `velopulse-donnees.json`, puis valide.
-5. VéloPulse écrit dans ce fichier les données de tous les comptes connus dans ce navigateur. Les prochaines modifications enregistrées dans l'application mettent le fichier à jour automatiquement.
+## Inventaire de la V15 et changements
 
-La mise à jour directe utilise l'API File System Access, disponible notamment dans les versions récentes de Chrome et Edge. Le navigateur peut redemander l'autorisation après sa fermeture : dans ce cas, ouvre **Profil** et clique sur **Choisir / reconnecter le fichier**. L'accès au fichier n'est jamais accordé sans ton action.
+Les 12 tests de la V15 validaient la création du plan, la comparaison des vitesses, le regroupement des répétitions, le minuteur, les sessions par lien, l’isolation des comptes, les révisions concurrentes, le calendrier Premium et les webhooks Stripe simulés. Les sauvegardes, les objectifs, la saisie manuelle et le tableau de bord existaient déjà. L’interface utilisait une navigation sombre et verte. Le calendrier était enfoui dans Premium, l’onboarding tenait sur un seul formulaire et le retrait d’un objectif était immédiat. Le bouton Strava expliquait seulement une recopie manuelle.
 
-Si ton navigateur ne prend pas en charge cette fonction, utilise **Télécharger une copie** : cela crée un fichier JSON à télécharger manuellement après tes changements. Firefox et Safari ne prennent actuellement pas en charge `showSaveFilePicker()`. Voir la compatibilité navigateur dans la documentation MDN : https://developer.mozilla.org/fr/docs/Web/API/Window/showSaveFilePicker
+La V16 introduit une identité alpine bleu encre, cobalt et mandarine. Le tableau de bord montre la prochaine séance, les dates placées, l’activité réelle et le cap personnel. Le calendrier semaine/mois et le déplacement des séances passent dans l’offre gratuite. Une séance peut rester libre, être déplacée, réalisée avec une sortie associée ou indiquée comme non réalisée. Les cycles gardent leur historique lors des mises à jour. La page Objectifs permet de modifier, terminer, rouvrir et supprimer avec confirmation. Les graphiques et les comparaisons utilisent les données du compte.
 
-### Ce que contient le fichier
+## Comptes, stockage et sauvegardes
 
-Le fichier regroupe, compte par compte : l'adresse e-mail, le profil, les préférences d'entraînement, les objectifs, les programmes, les séances validées, les activités et les statistiques enregistrées. **Les mots de passe et leurs empreintes cryptographiques ne sont pas copiés dans le fichier.** Le fichier est une sauvegarde lisible, pas un système de connexion à un autre ordinateur.
+| Environnement | Identité | Stockage |
+| --- | --- | --- |
+| Aperçu privé Sites | Identité ChatGPT fournie par la plateforme | Base Cloudflare D1 du site |
+| Hébergement autonome | Adresse confirmée et mot de passe, ou lien de connexion | Base D1 reliée à cet hébergement |
+| Serveur sur ordinateur | Même système de compte, liens d’essai affichés localement | Fichier `.local-data/rythelo.sqlite` |
+| Ancienne V13 | Compte créé dans le navigateur d’origine | Ancien stockage local du navigateur |
 
-Garde ce fichier dans un emplacement privé, ne le publie pas et ne le partage pas : il contient des informations personnelles sur les profils et les activités.
+La migration `0003_account_access.sql` est additive. Les identifiants des utilisateurs, les données sportives et les abonnements présents en V15 sont conservés. La table `users` garde l’identité et, pour les comptes autonomes utilisant un mot de passe, une empreinte PBKDF2-SHA512 avec sel aléatoire propre à chaque mot de passe. Un cookie HttpOnly et une empreinte de jeton côté serveur identifient la session. Les réinitialisations par lien invalident les sessions existantes. Les liens expirent après 15 minutes, les sessions autonomes après 30 jours. Le mode Sites ne stocke aucun mot de passe ChatGPT. Les anciens comptes par lien peuvent utiliser **Mot de passe oublié** pour définir leur premier mot de passe sur le même compte autonome.
 
-## Important sur les comptes
+Les mots de passe ne sont jamais enregistrés en clair et ne peuvent pas être exportés. Leur empreinte salée reste dans la base privée D1, inaccessible depuis le navigateur et absente du dépôt GitHub. Cette base remplit le rôle du stockage caché côté serveur dans l’environnement Cloudflare.
 
-Le compte de cette version est un **compte local de démonstration**. L'adresse e-mail, un sel et une empreinte du mot de passe sont conservés dans le stockage local du navigateur ; le mot de passe en clair n'est pas enregistré. Les données restent aussi dans le navigateur en plus du fichier JSON. Cela ne constitue pas une authentification sécurisée pour un site public : les comptes ne se synchronisent pas entre appareils et peuvent être effacés avec les données du navigateur.
+### Export administrateur des utilisateurs
 
-La zone **Mes sauvegardes** du profil permet également de télécharger une sauvegarde du compte actif ou de restaurer une sauvegarde de ce compte.
+Définis un secret Cloudflare `ADMIN_EXPORT_SECRET` d’au moins 32 caractères, différent des autres secrets. L’URL `/api/admin/users.csv` produit un fichier CSV contenant les adresses e-mail, le profil d’entraînement, le nombre d’activités et l’offre actuelle. Elle exclut les empreintes de mots de passe, les notes sportives, les jetons de session et les jetons Strava. Le téléchargement exige l’en-tête HTTP `Authorization: Bearer` et il est limité à dix demandes par quart d’heure.
 
-## Génération IA facultative (sans Node.js sur ton PC)
+Sous PowerShell, utilise cette commande en remplaçant le domaine et le secret.
 
-Le ZIP contient une fonction Cloudflare Pages dans `functions/api/generate-plan.js`. Elle appelle Gemini côté serveur. La clé reste dans les secrets Cloudflare et n'est jamais écrite dans `index.html`.
+```powershell
+$headers = @{ Authorization = "Bearer VOTRE_SECRET_ADMIN_LONG" }
+Invoke-WebRequest -Uri "https://votre-domaine.fr/api/admin/users.csv" -Headers $headers -OutFile "rythelo-utilisateurs.csv"
+```
 
-Pour tester localement en double-cliquant sur `index.html`, la génération utilise le programme de démonstration. L'appel IA ne fonctionnera qu'une fois le site publié sur une plateforme qui exécute les fonctions Cloudflare Pages.
+Dans D1, `training_accounts` contient profil, cycle, archives, séances datées, sorties et objectifs par utilisateur. Une vérification de révision protège les modifications entre appareils. Le volume total des données d’entraînement est limité à 1,75 Mo par compte. Le navigateur conserve la session et, avec accord, les préférences liées aux campagnes. Effacer les cookies ferme la session. Sur le même serveur et avec la même identité, les données sont retrouvées après reconnexion. Pour V13, exporte depuis le navigateur d’origine avant d’effacer ses données.
 
-Configuration à faire avec un parent ou un adulte responsable (aucun Node.js n'est requis sur ton PC) :
+**Profil → Mes sauvegardes** permet l’export et la restauration JSON. Exporte le carnet de destination avant de le remplacer. Pour importer aussi les mesures de fréquence cardiaque ou de calories, autorise leur conservation avant de restaurer. Le JSON ne contient aucun identifiant de connexion, jeton de service ou autorisation Premium. Pour une sauvegarde locale de tous les comptes, arrête le serveur et copie tout le dossier `.local-data`. Restaure le dossier au même emplacement serveur arrêté. Pour un hébergement D1 que tu administres, exporte avant migration avec `npx wrangler d1 export NOM_DE_BASE --remote --output sauvegarde.sql`. Restaure et vérifie d’abord cette copie dans une base distincte.
 
-1. Créer un dépôt GitHub privé et y ajouter le contenu du dossier à la racine : `index.html`, `assets/`, `functions/`, `README.md` et `CHANGELOG.md`.
-2. Dans Cloudflare, ouvrir **Workers & Pages > Create application > Pages > Connect to Git** et sélectionner ce dépôt.
-3. Choisir le préréglage **None**. Pour un site HTML sans compilation, utiliser la commande de build `exit 0` et le dossier de sortie `.`.
-4. Dans les paramètres du projet Pages, ajouter une variable secrète nommée `GEMINI_API_KEY` avec la clé Gemini.
-5. Relancer le déploiement. La route `/api/generate-plan` sera alors disponible.
+## Essai Premium et droits existants
 
-Attention : ne mets jamais la clé API dans le code du site, dans un fichier public ou dans un dépôt Git. Ne partage pas la clé. Un adulte doit gérer le compte API et la facturation éventuelle ; ne crée pas de compte en déclarant un âge inexact. Les quotas gratuits et les conditions du fournisseur peuvent changer.
+En V15, `PREMIUM_PREVIEW=1` ouvrait automatiquement les outils. En V16, ce réglage rend seulement disponible un bouton d’essai dans l’aperçu privé ou sur le serveur local de test. Le bouton **Essayer les outils pendant 1 h** ouvre un essai identifié. **Quitter l’aperçu**, la déconnexion et l’expiration le ferment. Un nouveau compte est gratuit. Les droits vérifiés des abonnements réels existants restent distincts du test. Pour afficher le bouton chez toi, utilise `node scripts/dev.mjs --premium-preview`. Le serveur de développement doit rester sur ton ordinateur, car il y affiche les liens de vérification.
 
-## Améliorations de cette version
+## Programme et conseils
 
-- Ajout d'un fichier JSON regroupant les données de tous les comptes utilisés dans le navigateur.
-- Mise à jour automatique du fichier après les sauvegardes de l'application, lorsque le navigateur autorise l'accès direct aux fichiers.
-- Mémorisation locale de l'autorisation de fichier pour éviter de devoir le sélectionner à chaque fois ; une nouvelle autorisation peut être demandée par le navigateur.
-- Téléchargement JSON de secours si l'API d'accès aux fichiers n'est pas disponible.
-- Les mots de passe et leurs empreintes ne sont pas inclus dans le fichier de données.
-- Maintien des comptes locaux, de la sauvegarde/restauration, du programme flexible, du Jour J, des activités et du ressenti.
-- Fonctionnement local sans Node.js.
+Le programme tient compte du niveau, du temps disponible, de la fréquence, du cap et de la date éventuelle. Les cycles couvrent au maximum seize semaines. Pour une échéance plus lointaine, choisis un cap intermédiaire. Les phases de travail et de récupération sont chronométrées individuellement, avec une présentation groupée pour les répétitions identiques. On peut rouler à l’aide de son souffle et de son ressenti.
 
-## Limites avant une mise en ligne publique
+Le moteur Rythélo utilise le ressenti déclaré pour ajuster une prochaine sortie. Il compare les vitesses quand au moins trois sorties antérieures, sur une période de 90 jours, sont comparables en pratique, durée, terrain et conditions. Il tient compte de baisses répétées ou de retours faciles successifs. Le bilan du cap distingue cible atteinte, objectif envisageable, repères insuffisants et cap hors de portée au rythme actuel. Il s’agit d’une estimation. La durée réellement roulée et la distance renseignée servent au calcul de la vitesse moyenne. Une sortie dont la distance est inconnue reste enregistrable avec son temps et son ressenti.
 
-Le mode local n'est pas un système de comptes en ligne. Le fichier JSON n'est pas chiffré ; garde-le privé. Avant d'ouvrir VéloPulse à d'autres personnes, il faudra remplacer les comptes locaux par une authentification et une base de données adaptées, ajouter une politique de confidentialité, des fonctions de suppression/export des données, des protections anti-abus et vérifier les conditions des fournisseurs d'IA. Le générateur propose des indications générales : il ne remplace pas les conseils d'un entraîneur ou d'un professionnel de santé. Les sensations, la récupération et la sécurité passent avant le programme.
+Dans **Mon programme → Adapter mes disponibilités**, le premier clic calcule un aperçu chiffré des changements. La confirmation adapte les séances libres à venir et archive le plan précédent. Les séances déjà datées ou réalisées gardent leur place. La création d’un nouveau cycle Premium demande également confirmation.
 
-## Sources utiles
+## Hébergement autonome sans ChatGPT
 
-- Compatibilité et sécurité de `showSaveFilePicker()` : https://developer.mozilla.org/fr/docs/Web/API/Window/showSaveFilePicker
-- Documentation Cloudflare Pages Functions : https://developers.cloudflare.com/pages/functions/
-- Tarifs et quotas Gemini API : https://ai.google.dev/gemini-api/docs/pricing
+Le partage du site privé se règle dans Sites. Pour proposer des comptes Rythélo autonomes sur ton domaine, déploie ce projet dans Cloudflare Pages avec le Worker fourni.
 
+1. Dans ton compte Cloudflare, crée le projet Pages et une base D1 dédiée. Relie-la au Worker avec le nom de liaison `DB`. Pour une base neuve, applique les quatre fichiers de `drizzle/` dans l’ordre, avec `npx wrangler d1 execute NOM_DE_BASE --remote --file drizzle/NOM_DU_FICHIER.sql`. Sur une V15 existante, applique uniquement la nouvelle migration après sauvegarde. Les fichiers déjà appliqués ne doivent pas être rejoués.
+2. Configure `AUTH_MODE=email`, `SITE_ORIGIN` avec l’adresse HTTPS du site, `MAIL_FROM` avec l’expéditeur validé chez Resend, et les secrets `RESEND_API_KEY` et `RATE_LIMIT_SECRET`. Utilise un secret aléatoire long pour les limites par adresse IP. Les variables de production se règlent sur l’hébergement. Le fichier `.env.example` sert d’inventaire. Le serveur local garde ses propres valeurs de test.
+3. Utilise `npm run build` et le répertoire de sortie `dist/pages`. En déploiement direct, utilise `npx wrangler pages deploy dist/pages --project-name NOM_DU_PROJET`. Le mode `AUTH_MODE=sites` est réservé à la passerelle Sites de confiance.
+4. Configure ton domaine et le contact effectif de l’exploitant dans `PUBLIC_OPERATOR_NAME` et `PUBLIC_OPERATOR_EMAIL`. Complète les documents d’exploitation et teste l’e-mail d’inscription et de récupération depuis une boîte réelle. Active `SITE_PUBLIC=1` pour permettre l’indexation du domaine final.
 
-## Ajustement visuel de la version 0.9
+Les identités Sites et e-mail sont distinctes, même avec une adresse identique. Pour transférer ton carnet entre elles, utilise la sauvegarde JSON depuis le profil.
 
-- Remplacement du visuel de course par une illustration minimaliste de parcours cycliste, avec route sinueuse, repères et reliefs verts.
-- L’image est stockée localement dans `assets/velopulse-route.webp` et chargée avec un chemin relatif pour rester visible lorsque `index.html` est ouvert directement depuis le dossier extrait.
+## Connexion Strava facultative
 
+La vue gratuite consulte à la demande les sorties vélo des 30 derniers jours, dans la limite des 300 dernières activités renvoyées. Elle demande `activity:read` et respecte les activités accessibles avec ce consentement. Les sorties « Moi uniquement » nécessiteraient une autorisation plus large. La vue déduplique par identifiant Strava et date la dernière lecture. Aucune activité API n’est copiée dans l’historique, les graphiques, Gemini ou les exports Rythélo. Le serveur conserve seulement le lien d’autorisation, ses dates et les jetons chiffrés AES-GCM. Une déconnexion révoque le jeton chez Strava. L’ajout manuel reste disponible.
 
-## Organisation du code — V10
+1. Depuis le compte Strava du propriétaire, crée une application dans les [paramètres API](https://www.strava.com/settings/api). La création nécessite un abonnement développeur éligible chez Strava. Déclare ton domaine HTTPS de rappel. Le retour OAuth de Rythélo est `https://TON-DOMAINE/auth/strava`.
+2. Ajoute les secrets serveur `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` et `STRAVA_TOKEN_KEY`. Pour générer la clé AES de 32 octets, utilise `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Conserve-la dans le gestionnaire de secrets de l’hébergeur. Changer cette clé exige de gérer les liaisons existantes.
+3. Sur ton domaine autonome, connecte d’abord le compte développeur depuis **Profil → Activités Strava**. Essaye une lecture puis une révocation. Strava limite initialement la capacité de l’application. Le tableau de bord permet une extension jusqu’à dix athlètes, puis Strava examine les demandes plus larges.
+4. Pour recevoir aussi les révocations initiées dans Strava, configure `STRAVA_CALLBACK_KEY` et `STRAVA_VERIFY_TOKEN` avec deux secrets aléatoires distincts de 32 caractères minimum. Enregistre auprès de Strava un abonnement webhook au rappel HTTPS public `/notifications/strava/VALEUR_DE_STRAVA_CALLBACK_KEY`, avec le jeton de vérification. Renseigne l’identifiant retourné dans `STRAVA_SUBSCRIPTION_ID`. La route confirme le challenge et retire la liaison lors d’un événement de révocation valide. Aucune donnée de sortie n’est conservée après la consultation.
 
-Le HTML, le CSS et le JavaScript sont dans trois fichiers distincts. Pour modifier l'apparence, travaille dans `style.css`. Pour modifier la structure des pages, travaille dans `index.html`. Pour comprendre les interactions et la logique de l'application, consulte `script.js`. Les fichiers `assets/` et `functions/` doivent rester à leur place pour ne pas casser les images ou la génération IA hébergée.
+[Guide de démarrage](https://developers.strava.com/docs/getting-started/) · [OAuth](https://developers.strava.com/docs/authentication/) · [Quotas et capacité](https://developers.strava.com/docs/rate-limits/) · [Webhooks](https://developers.strava.com/docs/webhooks/) · [Règles officielles d’utilisation](https://www.strava.com/legal/api_policy).
 
-La barre latérale dispose maintenant d'un défilement indépendant lorsque la hauteur de l'écran est trop petite : le bloc Premium et le profil ne sont plus écrasés ou coupés. Sur mobile, la barre de navigation basse garde son fonctionnement.
+## Gemini, Stripe et publicité
+
+**Gemini.** Le coach local fonctionne avec les données du carnet et explique les ajustements. Si tu fournis une clé secrète `GEMINI_API_KEY`, un modèle accessible dans `GEMINI_MODEL`, et que l’utilisateur demande un conseil, le serveur transmet trois catégories pour sélectionner un conseil complémentaire. L’identité, les mesures brutes, les notes et les données Strava restent hors de cet appel. Le site identifie si Gemini a effectivement répondu. Le coût dépend du modèle, du tarif et de ton quota Google. Vérifie ces paramètres avant activation. [Tarifs Gemini](https://ai.google.dev/gemini-api/docs/pricing).
+
+**Stripe.** `BILLING_MODE=off` garde les ventes fermées. Pour le bac à sable, crée un prix récurrent, active le portail client et configure `BILLING_MODE=test`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` et `STRIPE_WEBHOOK_SECRET`. Enregistre `/api/stripe/webhook` pour `checkout.session.completed` et `customer.subscription.created`, `updated`, `deleted`. La signature et le statut relu chez Stripe déterminent l’accès. Le passage au paiement réel se fait après tes démarches de commercialisation et la validation de ton compte marchand. [Configuration Stripe](https://docs.stripe.com/get-started/account/set-up).
+
+**Publicité.** Un bandeau identifié comme publicité est visible sur le tableau de bord de l’offre gratuite. Avant sa configuration, il affiche un emplacement neutre. Pour Google AdSense, crée d’abord ton compte et ton bloc responsive, puis configure `PUBLIC_ADSENSE_CLIENT` avec la valeur `ca-pub-…`, `PUBLIC_ADSENSE_SLOT` avec l’identifiant numérique du bloc et enfin `PUBLIC_ADSENSE_ENABLED=1`. Les membres Premium ne reçoivent pas ce bandeau. La configuration Google doit également inclure le recueil du consentement requis pour tes visiteurs, notamment avec une plateforme de gestion du consentement certifiée par Google dans l’Espace économique européen. Vérifie le fichier `ads.txt` demandé par AdSense sur ton domaine avant activation. [Préparer le consentement AdSense](https://support.google.com/adsense/answer/13554116)
+
+Le même espace peut afficher un partenaire direct avec `PUBLIC_SPONSOR_NAME`, `PUBLIC_SPONSOR_DESCRIPTION` et `PUBLIC_SPONSOR_URL`. Un partenaire direct configuré prend la place du bloc AdSense. L’attribution des campagnes demande le consentement. Aucune campagne achetée ou diffusion externe n’est déclenchée par l’installation.

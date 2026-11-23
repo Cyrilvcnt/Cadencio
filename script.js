@@ -1,10 +1,19 @@
+import {installOnboarding} from "./onboarding.js";
+import {renderWeek, renderArchives, installStrava} from "./rider-ui.js";
+import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js";
+import {getCampaign} from "./marketing.js";
+import {createPremiumWorkspace} from "./premium-ui.js";
+import {scheduledDate} from "./premium-model.js";
+import {escapeHtml, renderWorkout} from "./workout.js";
+
 (() => {
   const STORAGE_KEY = "velopulse_local_v7";
   const USERS_KEY = "velopulse_local_users_v7";
-  const SESSION_KEY = "velopulse_local_session_v7";
 
   const PAGE_NAMES = {
-    dashboard: "Accueil",
+    dashboard: "Tableau de bord",
+    calendrier: "Calendrier",
+    objectifs: "Mes objectifs",
     programme: "Programme",
     builder: "Créer un programme",
     progression: "Progression",
@@ -13,20 +22,9 @@
     profil: "Profil"
   };
 
-  const DAYS = [
-    "Lundi",
-    "Mardi",
-    "Mercredi",
-    "Jeudi",
-    "Vendredi",
-    "Samedi",
-    "Dimanche"
-  ];
-
   const DEFAULTS = {
     profile: {
       name: "",
-      gender: "",
       discipline: "route",
       onboardingComplete: false,
       level: "occasionnel",
@@ -49,67 +47,136 @@
   };
 
   let currentUser = null;
-  let state = loadState();
+  let state = structuredClone(DEFAULTS);
   let toastTimer = null;
-  let loadingTimer = null;
   let modalAction = null;
+  let modalReturnFocus = null;
   let selectedProgramWeek = 1;
-  let serverSyncTimer = null;
-  let serverSyncBusy = false;
-  let serverSyncAgain = false;
   let authMode = "register";
-  let dataFileHandle = null;
-  let dataFileWriteTimer = null;
-  let dataFileWriteQueue = Promise.resolve();
-  const DATA_FILE_DB = "velopulse_file_access_v1";
-
-  // ---------------------------------------------------------------------------
-  // Stockage et utilitaires
-  // ---------------------------------------------------------------------------
+  let revision = 0;
+  let editCount = 0;
+  let savedCount = 0;
+  let saveTimer;
+  let pendingSync;
+  let syncConflict = false;
+  let savingPlan = false;
+  let authConfig = {mode: "email", ready: false};
+  let billingMode = "off";
+  let premiumPreview = false;
+  let previewAvailable = false;
+  let editingGoalId = null;
+  let focusedSessionId = "";
+  let coachAvailable = false;
+  let sponsor = null;
+  let adsense = null;
+  let adsenseLoaded = false;
+  let importCandidate = null;
 
   function normaliseStoredState(saved) {
-    if (!saved || typeof saved !== "object") return structuredClone(DEFAULTS);
+    const data = saved && typeof saved === "object" ? saved : {};
     return {
-      ...structuredClone(DEFAULTS),
-      ...saved,
-      profile: { ...DEFAULTS.profile, ...(saved.profile || {}) },
-      goals: Array.isArray(saved.goals) ? saved.goals : [],
-      completed: Array.isArray(saved.completed)
-        ? saved.completed.map((item, index) => ({ ...item, id: item.id || `activity-${index + 1}` }))
-        : [],
-      planArchives: Array.isArray(saved.planArchives) ? saved.planArchives : []
+      ...structuredClone(DEFAULTS), ...data,
+      profile: {...DEFAULTS.profile, ...(data.profile || {})},
+      goals: Array.isArray(data.goals) ? data.goals : [],
+      completed: Array.isArray(data.completed) ? data.completed : [],
+      planArchives: Array.isArray(data.planArchives) ? data.planArchives : [],
+      schedule: data.schedule && typeof data.schedule === "object" && !Array.isArray(data.schedule) ? data.schedule : {}
     };
   }
 
-  function loadState() {
-    return structuredClone(DEFAULTS);
+  async function api(path, method = "GET", body = undefined) {
+    const options = {method, cache: "no-store"};
+    if (body !== undefined) {
+      options.headers = {"Content-Type": "application/json"};
+      options.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, options);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(result.error || "Le serveur Rythélo est momentanément indisponible.");
+      error.status = response.status;
+      throw error;
+    }
+    return result;
   }
 
-  // En mode sans serveur, les données restent dans ce navigateur.
-  // Il ne s'agit pas d'un compte cloud ni d'une authentification publique.
-  async function syncAccountData() {
-    return true;
+  function acceptAccount(result, replaceState = true) {
+    currentUser = result.user;
+    revision = result.revision;
+    billingMode = result.billingMode;
+    premiumPreview = Boolean(result.premiumPreview);
+    previewAvailable = Boolean(result.previewAvailable);
+    coachAvailable = result.coachAvailable;
+    sponsor = result.sponsor;
+    adsense = result.adsense;
+    if (replaceState) state = normaliseStoredState(result.data);
+  }
+
+  function setSyncError(error = null) {
+    syncConflict = error?.status === 409;
+    document.getElementById("sync-error").hidden = !error;
+    document.getElementById("sync-error-text").textContent = error
+      ? (syncConflict ? "Ce compte a été modifié ailleurs. Télécharge une sauvegarde de tes modifications si tu veux les garder, puis recharge les données du compte."
+        : "L’enregistrement a échoué. " + error.message) : "";
+    document.getElementById("retry-sync").textContent = syncConflict ? "Recharger mes données" : "Réessayer";
   }
 
   function save() {
     if (!currentUser) return;
-    try {
-      localStorage.setItem(`${STORAGE_KEY}_${currentUser.id}`, JSON.stringify(state));
-      queueDataFileWrite();
-    } catch (error) {
-      console.error("Impossible d'enregistrer les données locales :", error);
-    }
+    editCount += 1;
+    clearTimeout(saveTimer);
+    if (!syncConflict) saveTimer = setTimeout(syncAccountData, 160);
   }
 
-  function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, character => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[character]);
+  async function syncAccountData() {
+    clearTimeout(saveTimer);
+    if (pendingSync) return pendingSync;
+    if (syncConflict) return false;
+    pendingSync = (async () => {
+      try {
+        while (savedCount < editCount) {
+          const captured = editCount;
+          const data = {...state, plan: state.plan ? {id: state.plan.id, goalDayCompleted: Boolean(state.plan.goalDayCompleted)} : null};
+          delete data.planArchives;
+          delete data.schedule;
+          const result = await api("/api/account", "PUT", {revision, data, campaign: getCampaign()});
+          acceptAccount(result, captured === editCount);
+          savedCount = captured;
+        }
+        setSyncError();
+        return true;
+      } catch (error) {
+        setSyncError(error);
+        toast(error.status === 409 ? "Ce compte a été modifié sur un autre appareil." : error.message);
+        return false;
+      }
+    })();
+    try { return await pendingSync; }
+    finally { pendingSync = null; }
   }
+
+  window.addEventListener("beforeunload", event => {
+    if (editCount === savedCount) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+
+  document.getElementById("retry-sync").addEventListener("click", () => {
+    if (!syncConflict) {
+      syncAccountData();
+      return;
+    }
+    showModal("Recharger les données du compte ?", "Tes modifications en attente seront remplacées par la version enregistrée.", "Recharger", async () => {
+      try {
+        acceptAccount(await api("/api/account"));
+        savedCount = editCount;
+        setSyncError();
+        renderAll();
+      } catch (error) { toast(error.message); }
+    });
+  });
+
+
 
   function clamp(value, minimum, maximum) {
     const number = Number(value);
@@ -132,6 +199,20 @@
     }, 3000);
   }
 
+  function openOverlay(id, focusId) {
+    modalReturnFocus = document.activeElement;
+    document.getElementById(id).classList.add("show");
+    for (const layer of document.querySelectorAll(".app-shell, .auth-screen")) layer.inert = true;
+    document.getElementById(focusId).focus();
+  }
+
+  function closeOverlay(id) {
+    document.getElementById(id).classList.remove("show");
+    for (const layer of document.querySelectorAll(".app-shell, .auth-screen")) layer.inert = false;
+    if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
+    modalReturnFocus = null;
+  }
+
   function showModal(title, text, confirmLabel = null, action = null) {
     document.getElementById("modal-title").textContent = title;
     document.getElementById("modal-text").textContent = text;
@@ -142,7 +223,7 @@
     confirmButton.style.display = confirmLabel ? "inline-flex" : "none";
     confirmButton.textContent = confirmLabel || "Confirmer";
 
-    document.getElementById("modal-backdrop").classList.add("show");
+    openOverlay("modal-backdrop", "modal-close");
   }
 
   function closeMobileMenu() {
@@ -168,11 +249,67 @@
 
   menuBackdrop?.addEventListener("click", closeMobileMenu);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") closeMobileMenu();
+    if (event.key === "Tab") {
+      const scope=document.querySelector(".modal-backdrop.show") || (appShell.classList.contains("menu-open") && document.getElementById("main-sidebar"));
+      if (scope) {
+        const focusable=[...scope.querySelectorAll("a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary")].filter(el=>el.getClientRects().length);
+        if (focusable.length && event.shiftKey && (document.activeElement===focusable[0] || !scope.contains(document.activeElement))) {event.preventDefault();focusable.at(-1).focus();}
+        else if (focusable.length && !event.shiftKey && (document.activeElement===focusable.at(-1) || !scope.contains(document.activeElement))) {event.preventDefault();focusable[0].focus();}
+      }
+      return;
+    }
+    if (event.key !== "Escape") return;
+    const modal = document.querySelector(".modal-backdrop.show");
+    if (modal?.id === "activity-modal-backdrop") hideActivityModal();
+    else if (modal?.id === "goal-modal-backdrop") closeGoalModal();
+    else if (modal) { modalAction = null; closeOverlay(modal.id); }
+    else if (appShell.classList.contains("menu-open")) {closeMobileMenu(); mobileMenuButton.focus();}
   });
 
-  function navigate(page) {
-    if (!PAGE_NAMES[page]) {
+  function canCreateProgram() {
+    // L'offre gratuite comprend un premier programme. Toute nouvelle génération
+    // après ce premier cycle nécessite Premium.
+    return !state.freePlanUsed || Boolean(state.premium);
+  }
+
+  function showProgramCreationPaywall() {
+    showModal(
+      "Nouvelle création réservée à Premium",
+      "L'offre gratuite comprend un premier programme. Pour en créer un nouveau à partir de paramètres différents, passe à Premium. Ton programme actuel et tes sorties déjà enregistrées restent conservés.",
+      "Découvrir Premium",
+      () => navigate("premium")
+    );
+  }
+
+  function updateProgramCreationAccess() {
+    const allowed = canCreateProgram();
+    document.querySelectorAll('[data-page="builder"]').forEach(button => {
+      // Le clic reste possible pour afficher le message Premium ; la navigation
+      // vers le formulaire est ensuite bloquée dans navigate().
+      button.disabled = false;
+      button.setAttribute("aria-disabled", String(!allowed));
+      button.classList.toggle("is-locked", !allowed);
+      button.title = allowed
+        ? "Créer ton premier programme"
+        : "Une nouvelle création nécessite Premium";
+    });
+    const submitButton = document.querySelector('#builder-form button[type="submit"]');
+    if (submitButton) {
+      submitButton.disabled = !allowed;
+      submitButton.setAttribute("aria-disabled", String(!allowed));
+      submitButton.title = allowed ? "Générer le programme" : "Une nouvelle création nécessite Premium";
+    }
+    const helper = document.getElementById("builder-access-note");
+    if (helper) helper.hidden = allowed;
+  }
+
+  function navigate(page, fromHistory = false) {
+    if (!Object.hasOwn(PAGE_NAMES, page)) {
+      return;
+    }
+    if (page === "builder" && !canCreateProgram()) {
+      closeMobileMenu();
+      showProgramCreationPaywall();
       return;
     }
     closeMobileMenu();
@@ -182,19 +319,18 @@
     });
 
     document.querySelectorAll(".nav-item").forEach(element => {
-      element.classList.toggle("active", element.dataset.page === page);
+      const current = element.dataset.page === page;
+      element.classList.toggle("active", current);
+      if (current) element.setAttribute("aria-current", "page");
+      else element.removeAttribute("aria-current");
     });
 
     document.getElementById("breadcrumb").textContent = PAGE_NAMES[page];
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (document.body.classList.contains("app-ready") && location.hash !== "#"+page && !fromHistory) {
+      history[location.hash?"pushState":"replaceState"](null, "", location.pathname + location.search + "#" + page);
+    }
+    window.scrollTo({top: 0});
     renderPage(page);
-  }
-
-  function weekKey(date = new Date()) {
-    const monday = new Date(date);
-    monday.setHours(0, 0, 0, 0);
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    return monday.toISOString().slice(0, 10);
   }
 
   function getAllSessions() {
@@ -211,20 +347,7 @@
   }
 
   function getObjectiveTitle(profile = state.profile) {
-    if (profile.goalMode === "target") {
-      return profile.targetDescription || "Préparer mon objectif";
-    }
-
-    const titles = {
-      general: "Progresser de façon générale",
-      maintien: "Me maintenir en forme",
-      endurance: "Développer mon endurance",
-      regularite: "Rouler plus régulièrement",
-      technique: "Améliorer mon aisance à vélo",
-      "longues-sorties": "Être plus à l'aise sur les sorties longues"
-    };
-
-    return titles[profile.generalGoal || profile.goal] || titles.general;
+    return objectiveTitle(profile);
   }
 
   function getObjectiveDescription(profile = state.profile) {
@@ -247,298 +370,6 @@
     return `Programme de ${profile.planWeeks} semaines pour ${getObjectiveTitle(profile).toLowerCase()}.`;
   }
 
-  function getMaximumRideDuration(level) {
-    const limits = {
-      debutant: 60,
-      occasionnel: 90,
-      regulier: 150,
-      tres_regulier: 180
-    };
-
-    return limits[level] || 90;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Générateur local de secours
-  // ---------------------------------------------------------------------------
-  // Il permet de tester le site sans serveur IA. Lorsque le serveur est
-  // configuré, le formulaire utilise la réponse du modèle à la place.
-
-  function makeDemoPlan(profile) {
-    const weekCount = clamp(profile.planWeeks, 2, 16);
-    const weeklySlots = clamp(profile.frequency, 1, 7);
-    const rideSlots = Math.min(weeklySlots, 4);
-    const recoverySlots = weeklySlots - rideSlots;
-    const requestedDuration = clamp(profile.duration, 30, 210);
-    const maximumDuration = getMaximumRideDuration(profile.level);
-    const baseDuration = Math.min(requestedDuration, maximumDuration);
-
-    // Les séances ne sont pas assignées à un jour précis : l'utilisateur
-    // les place librement selon sa semaine et ses disponibilités.
-    const weeks = [];
-
-    for (let weekNumber = 1; weekNumber <= weekCount; weekNumber += 1) {
-      const weeklyProgression = Math.min(15, Math.floor((weekNumber - 1) / 2) * 5);
-      const currentDuration = Math.min(
-        maximumDuration,
-        baseDuration + weeklyProgression
-      );
-
-      const sessions = [];
-
-      for (let index = 0; index < weeklySlots; index += 1) {
-        const day = "À placer librement";
-        const isRecovery = index >= rideSlots;
-        const sessionId = `velopulse-w${weekNumber}-s${index + 1}`;
-
-        if (isRecovery) {
-          sessions.push({
-            id: sessionId,
-            weekNumber,
-            day,
-            kind: "recovery",
-            title: "Repos et récupération",
-            short: "Laisser le temps au corps de récupérer",
-            duration: 0,
-            intensity: "Repos",
-            desc: "Pas de sortie vélo à effectuer aujourd'hui. Profite de cette journée pour récupérer. Une journée sans entraînement fait partie du programme.",
-            goalNote: "La récupération permet de garder un rythme équilibré.",
-            segments: []
-          });
-
-          continue;
-        }
-
-        const rideTypes = [
-          {
-            title: "Endurance confortable",
-            short: "Une sortie facile et régulière",
-            description: "Roule à une allure confortable, qui permet de parler en phrases complètes."
-          },
-          {
-            title: "Aisance et souplesse",
-            short: "Retrouver de bonnes sensations",
-            description: "Garde une allure facile et cherche un pédalage fluide, sans accélération forcée."
-          },
-          {
-            title: "Sortie d'endurance",
-            short: "Construire une habitude durable",
-            description: "Choisis un parcours adapté et conserve un effort facile à modéré."
-          },
-          {
-            title: "Sortie libre",
-            short: "Rouler à ton rythme",
-            description: "Profite d'un itinéraire connu et adapté, sans rechercher la vitesse."
-          }
-        ];
-
-        const rideType = rideTypes[index % rideTypes.length];
-        const rideDuration = Math.max(20, currentDuration - (index === 0 ? 0 : 5));
-        const warmup = Math.max(5, Math.round(rideDuration * 0.2));
-        const cooldown = Math.max(5, Math.round(rideDuration * 0.15));
-        const mainPart = Math.max(5, rideDuration - warmup - cooldown);
-
-        sessions.push({
-          id: sessionId,
-          weekNumber,
-          day,
-          kind: "ride",
-          title: rideType.title,
-          short: rideType.short,
-          duration: rideDuration,
-          intensity: "Facile à modérée",
-          desc: rideType.description,
-          goalNote: `Semaine ${weekNumber} : privilégie la régularité et les sensations plutôt que la performance.`,
-          segments: [
-            {
-              name: "Mise en route",
-              minutes: warmup,
-              instruction: "Commence très tranquillement et augmente progressivement le rythme."
-            },
-            {
-              name: "Sortie principale",
-              minutes: mainPart,
-              instruction: "Reste à une intensité confortable. Tu dois pouvoir parler sans être essoufflé."
-            },
-            {
-              name: "Retour au calme",
-              minutes: cooldown,
-              instruction: "Ralentis progressivement avant de terminer la sortie."
-            }
-          ]
-        });
-      }
-
-      const focus = weekNumber === 1
-        ? "Trouver un rythme confortable et prendre ses repères."
-        : weekNumber === weekCount
-          ? "Consolider les acquis et arriver reposé à la fin du programme."
-          : "Faire évoluer le programme progressivement, sans augmenter toutes les séances à la fois.";
-
-      weeks.push({
-        weekNumber,
-        focus,
-        sessions
-      });
-    }
-
-    let summary = `${weekCount} semaines avec ${rideSlots} sortie${rideSlots > 1 ? "s" : ""} vélo au maximum par semaine.`;
-
-    if (recoverySlots > 0) {
-      summary += ` Les ${recoverySlots} autre${recoverySlots > 1 ? "s" : ""} créneau${recoverySlots > 1 ? "x" : ""} sont consacrés au repos.`;
-    }
-
-    if (requestedDuration > maximumDuration) {
-      summary += " La durée demandée est élevée par rapport au niveau renseigné : le programme de démonstration reste volontairement plus prudent.";
-    }
-
-    return {
-      id: `plan-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      title: getObjectiveTitle(profile),
-      summary,
-      weeks,
-      generatedBy: "demo"
-    };
-  }
-
-  function normaliseAiPlan(result, profile) {
-    const fallback = makeDemoPlan(profile);
-    const receivedWeeks = Array.isArray(result?.weeks) ? result.weeks : [];
-    const rideSlots = Math.min(Number(profile.frequency), 4);
-    const maximumDuration = getMaximumRideDuration(profile.level);
-
-    const weeks = fallback.weeks.map((fallbackWeek, weekIndex) => {
-      const receivedWeek = receivedWeeks[weekIndex] || {};
-      const receivedSessions = Array.isArray(receivedWeek.sessions)
-        ? receivedWeek.sessions
-        : [];
-
-      const sessions = fallbackWeek.sessions.map((fallbackSession, sessionIndex) => {
-        const received = receivedSessions[sessionIndex];
-
-        if (!received || typeof received !== "object") {
-          return fallbackSession;
-        }
-
-        const isRecoverySlot = sessionIndex >= rideSlots;
-        const kind = isRecoverySlot || received.kind === "recovery"
-          ? "recovery"
-          : "ride";
-        const segments = Array.isArray(received.segments)
-          ? received.segments.slice(0, 5).map(segment => ({
-              name: String(segment.name || "Étape"),
-              minutes: clamp(segment.minutes, 0, 180),
-              instruction: String(segment.instruction || "Adapte cette étape à tes sensations.")
-            }))
-          : fallbackSession.segments;
-
-        return {
-          ...fallbackSession,
-          day: "À placer librement",
-          kind,
-          title: String(received.title || fallbackSession.title),
-          short: String(received.short || fallbackSession.short),
-          duration: kind === "recovery"
-            ? 0
-            : clamp(received.duration, 20, maximumDuration),
-          intensity: kind === "recovery"
-            ? "Repos"
-            : "Facile à modérée",
-          desc: String(received.desc || fallbackSession.desc),
-          goalNote: String(received.goalNote || fallbackSession.goalNote),
-          segments: kind === "recovery" ? [] : segments
-        };
-      });
-
-      return {
-        weekNumber: weekIndex + 1,
-        focus: String(receivedWeek.focus || fallbackWeek.focus),
-        sessions
-      };
-    });
-
-    return {
-      id: `plan-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      title: String(result?.title || getObjectiveTitle(profile)),
-      summary: String(result?.summary || getObjectiveDescription(profile)),
-      weeks,
-      generatedBy: "ai"
-    };
-  }
-
-  function addGoalDay(plan, profile) {
-    if (!plan || profile.goalMode !== "target" || !Array.isArray(plan.weeks) || !plan.weeks.length) {
-      return plan;
-    }
-
-    const finalWeek = plan.weeks[plan.weeks.length - 1];
-    if (!finalWeek || (finalWeek.sessions || []).some(session => session.kind === "event")) return plan;
-
-    const goalDate = profile.timelineMode === "date" && profile.deadlineDate
-      ? profile.deadlineDate
-      : (() => {
-          const date = new Date(plan.createdAt || Date.now());
-          date.setDate(date.getDate() + Number(profile.planWeeks || plan.weeks.length) * 7);
-          return formatDateForInput(date);
-        })();
-
-    finalWeek.sessions.push({
-      id: `goal-day-${plan.id}`,
-      weekNumber: finalWeek.weekNumber,
-      day: "Jour J",
-      kind: "event",
-      title: "Jour J — réalisation de ton objectif",
-      short: profile.targetDescription || "Ton objectif final",
-      duration: 0,
-      intensity: "Ton rendez-vous",
-      desc: "C'est le moment prévu pour réaliser ton objectif. Garde une organisation confortable, respecte les conditions de sécurité et adapte ton projet à la météo, à ton état de forme et aux conseils de ton encadrement.",
-      goalNote: `Date prévue : ${new Date(`${goalDate}T12:00:00`).toLocaleDateString("fr-FR")}. Le but est d'arriver reposé, pas de rattraper des séances manquées.`,
-      segments: []
-    });
-    plan.goalDate = goalDate;
-    plan.goalDayCompleted = false;
-    plan.summary = `${plan.summary || ""} La dernière étape est ton Jour J : ${new Date(`${goalDate}T12:00:00`).toLocaleDateString("fr-FR")}.`.trim();
-    return plan;
-  }
-
-  // Migration des programmes créés avec la première version du site.
-  function migrateOldPlan() {
-    if (state.plan && !Array.isArray(state.plan.weeks)) {
-      const oldSessions = Array.isArray(state.plan.sessions)
-        ? state.plan.sessions
-        : [];
-
-      state.plan.weeks = [{
-        weekNumber: 1,
-        focus: "Programme précédent conservé. Tu peux créer un nouveau cycle pour profiter de la planification sur plusieurs semaines.",
-        sessions: oldSessions.map((session, index) => ({
-          ...session,
-          id: session.id || `old-session-${index + 1}`,
-          weekNumber: 1,
-          kind: "ride",
-          intensity: "Facile à modérée",
-          segments: Array.isArray(session.segments)
-            ? session.segments.map(segment => ({
-                name: segment[0],
-                minutes: Number.parseInt(segment[1], 10) || 0,
-                instruction: segment[2]
-              }))
-            : []
-        }))
-      }];
-
-      state.plan.title = state.plan.title || getObjectiveTitle(state.profile);
-      state.plan.summary = state.plan.summary || "Ancien programme conservé.";
-      state.plan.generatedBy = "legacy";
-      save();
-    }
-  }
-
-  migrateOldPlan();
-
-
   // ---------------------------------------------------------------------------
   // Affichage des différentes pages
   // ---------------------------------------------------------------------------
@@ -549,9 +380,10 @@
 
   function dateInLastDays(isoDate, days) {
     const date = new Date(isoDate);
+    const now = Date.now();
 
     return !Number.isNaN(date.getTime()) &&
-      (Date.now() - date.getTime()) / 86400000 < days;
+      date.getTime() <= now + 86_400_000 && (now - date.getTime()) / 86400000 < days;
   }
 
   function recentCompleted(days = 7) {
@@ -584,11 +416,9 @@
     const cutoff = new Date();
     cutoff.setMonth(cutoff.getMonth() - 12);
     const items = state.completed.filter(item => new Date(item.date) >= cutoff);
-    const totalDistance = distanceFrom(items);
-    const totalDuration = minutesFrom(items);
     return {
       sampleSize: items.length,
-      averageSpeed: totalDuration > 0 ? totalDistance / (totalDuration / 60) : null,
+      averageSpeed: averageSpeed(items),
       averageHeartRate: averageMetric(items, "averageHeartRate"),
       averageCadence: averageMetric(items, "averageCadence"),
       averagePower: averageMetric(items, "averagePower"),
@@ -604,81 +434,75 @@
   }
 
   function goalCurrentValue(goal) {
+    // Un objectif lié au programme ne doit compter que les séances de ce cycle.
+    // Cela évite que les sorties d'un ancien programme gonflent le nouveau.
+    if (goal.source === "program" && goal.planId && state.plan?.id === goal.planId) {
+      const sessionIds = new Set(
+        getAllSessions()
+          .filter(session => session.kind === "ride")
+          .map(session => session.id)
+      );
+      const linkedEntries = state.completed.filter(item => item.sessionId && sessionIds.has(item.sessionId));
+      if (goal.type === "distance") return distanceFrom(linkedEntries);
+      if (goal.type === "hours") return minutesFrom(linkedEntries) / 60;
+      return getAllSessions().filter(session => session.kind === "ride" && isDone(session)).length;
+    }
+
+    // La saisie d'une sortie ne contient pas d'heure précise, seulement une date.
+    // On compare donc les jours calendaires pour inclure les activités faites
+    // le jour même de la création de l'objectif.
     const start = goal.createdAt ? new Date(goal.createdAt) : new Date(0);
-    const entries = state.completed.filter(item => new Date(item.date) >= start);
+    start.setHours(0, 0, 0, 0);
+    const entries = state.completed.filter(item => {
+      const activityDate = new Date(item.date);
+      if (Number.isNaN(activityDate.getTime())) return false;
+      activityDate.setHours(0, 0, 0, 0);
+      return activityDate >= start && (!goal.deadline || formatDateForInput(activityDate) <= goal.deadline);
+    });
+    if (goal.type === "single") return Math.max(0,...entries.map(i=>Number(i.distance)||0));
     if (goal.type === "distance") return distanceFrom(entries);
     if (goal.type === "hours") return minutesFrom(entries) / 60;
     return entries.length;
   }
 
-  function goalUnit(type) {
-    return type === "distance" ? "km" : type === "hours" ? "h" : "sorties";
-  }
-
   function renderGoals() {
-    const container = document.getElementById("dashboard-goals");
-    if (!container) return;
-    const limit = state.premium ? 10 : 1;
-    const addButton = document.querySelector("[data-add-goal]");
-    if (addButton) {
-      addButton.disabled = state.goals.length >= limit;
-      addButton.title = addButton.disabled
-        ? "Un seul objectif est disponible avec l'offre gratuite."
-        : "Ajouter un objectif";
-    }
-
-    if (!state.goals.length) {
-      container.innerHTML = `<div class="goal-empty">Tu n'as pas encore ajouté d'objectif personnel. ${state.premium ? "Tu peux en suivre plusieurs en parallèle." : "L'offre gratuite permet d'en suivre un."}</div>`;
-      return;
-    }
-
-    container.innerHTML = state.goals.map(goal => {
-      const current = goalCurrentValue(goal);
-      const target = Number(goal.targetValue) || 0;
-      const progress = target > 0 ? Math.min(100, current / target * 100) : 0;
-      const unit = goalUnit(goal.type);
-      const currentText = goal.type === "distance"
-        ? `${current.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${unit}`
-        : goal.type === "hours"
-          ? `${current.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${unit}`
-          : `${current} ${unit}`;
-      const targetText = target > 0 ? `${target.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${unit}` : "Suivi libre";
-      const deadline = goal.deadline
-        ? ` · Échéance ${new Date(`${goal.deadline}T12:00:00`).toLocaleDateString("fr-FR")}`
-        : "";
-      return `
-        <article class="goal-card">
-          <div class="goal-card-head">
-            <div><h3>${escapeHtml(goal.title)}</h3><small>${goal.source === "program" ? "Objectif du programme" : "Objectif personnel"}${deadline}</small></div>
-            <button class="goal-delete" data-delete-goal="${escapeHtml(goal.id)}" type="button" aria-label="Supprimer cet objectif">Retirer</button>
-          </div>
-          ${target > 0 ? `<div class="goal-progress-track"><span style="width:${progress}%"></span></div>` : ""}
-          <div class="goal-card-footer"><span>${currentText} réalisés</span><strong>${targetText}</strong></div>
-        </article>
-      `;
-    }).join("");
-  }
-
-  function syncProgramGoal(profile) {
-    const parsedDistance = profile.goalMode === "target" && profile.targetType === "distance"
-      ? String(profile.targetDescription || "").match(/(\d+(?:[.,]\d+)?)/)
-      : null;
-    const sessionTarget = getAllSessions().filter(session => session.kind === "ride").length;
-    const goal = {
-      id: state.goals.find(item => item.source === "program")?.id || `goal-program-${Date.now()}`,
-      title: getObjectiveTitle(profile),
-      type: parsedDistance ? "distance" : "activities",
-      targetValue: parsedDistance ? Number(parsedDistance[1].replace(",", ".")) : sessionTarget,
-      deadline: profile.timelineMode === "date" ? profile.deadlineDate : (state.plan?.goalDate || ""),
-      createdAt: state.plan?.createdAt || new Date().toISOString(),
-      source: "program"
-    };
-    const existingIndex = state.goals.findIndex(item => item.source === "program");
-    if (existingIndex >= 0) {
-      state.goals[existingIndex] = { ...state.goals[existingIndex], ...goal };
-    } else if (state.goals.length < (state.premium ? 10 : 1)) {
-      state.goals.push(goal);
-    }
+    const all = document.getElementById("all-goals");
+    const overview = document.getElementById("dashboard-goals");
+    const add = document.querySelector("#page-objectifs [data-add-goal]");
+    const active = state.goals.filter(goal=>!goal.finished);
+    add.disabled = active.length >= (state.premium ? 10 : 1) || state.goals.length >= 100;
+    add.title = add.disabled ? "Termine un objectif pour en créer un autre." : "";
+    const format = (n)=>Number(n).toLocaleString("fr-FR",{maximumFractionDigits:1});
+    const cards = state.goals.map(goal=>{
+      const linked=goal.source==="program" ? [state.plan,...state.planArchives].find(p=>p?.id===goal.planId) : null;
+      const cap=linked?.target;
+      const metric=cap?Boolean(cap.value):!["event","free"].includes(goal.type);
+      let current=goalCurrentValue(goal), target=Number(goal.targetValue);
+      let unit=["distance","single"].includes(goal.type)?"km":goal.type==="hours"?"h":"sorties";
+      if (cap?.value) {
+        target=cap.value;
+        const rides=state.completed.filter(a=>{
+          const d=parisDate(new Date(a.date));
+          return d>=linked.startDate && d<=linked.goalDate && (!a.discipline || a.discipline===linked.discipline);
+        });
+        if (cap.type==="regularity") {
+          unit="sorties / semaine";current=Math.max(0,...linked.weeks.filter(w=>Date.parse(w.endDate)-Date.parse(w.startDate)===6*86400000).map(w=>rides.filter(a=>{const d=parisDate(new Date(a.date));return d>=w.startDate && d<=w.endDate;}).length));
+        } else {
+          unit=cap.type==="duration"?"min":"km";
+          current=Math.max(0,...rides.filter(a=>cap.type!=="event" || a.terrain!=="indoor").map(a=>Number(unit==="min"?a.duration:a.distance)||0));
+        }
+      }
+      const percentage=metric && target ? Math.min(100, Math.round(current/target*100)) : 0;
+      const status=goal.finished || linked?.goalDayCompleted?"Terminé":metric && current>=target?"Cible atteinte":goal.deadline && goal.deadline<parisDate()?"Échéance passée":"En cours";
+      const id=escapeHtml(goal.id);
+      const info=cap?.value ? (cap.type==="regularity"?"Meilleure semaine du cycle":cap.type==="duration"?"Plus longue durée du cycle":"Plus longue sortie du cycle") : goal.source==="program"?"Séances de ce programme":goal.type==="single"?"Plus longue sortie":goal.type==="distance"?"Distance cumulée":goal.type==="event"?"Événement":goal.type==="free"?"Suivi libre":"Depuis la création";
+      const progress=metric?`<div class="goal-progress-track" role="progressbar" aria-label="Progression de l’objectif" aria-valuenow="${percentage}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percentage}%"></span></div><p>${format(current)} / ${format(target)} ${unit}</p>`:"";
+      const base=`<div class="goal-card-head"><div><h3>${escapeHtml(goal.title)}</h3><small>${info}${goal.deadline?" · "+shortDay(goal.deadline):""}</small></div><span class="status-tag">${status}</span></div>${progress}`;
+      return {goal,base,full:`<article class="goal-card">${base}<div class="goal-actions"><button class="btn outline small" data-edit-goal="${id}">Modifier</button><button class="btn plain small" data-finish-goal="${id}">${goal.finished?"Rouvrir":"Terminer"}</button><button class="btn plain small" data-delete-goal="${id}">Supprimer</button></div></article>`};
+    });
+    all.innerHTML=cards.length ? cards.map(card=>card.full).join("") : '<p class="empty-note">Choisis un objectif pour suivre ton avancée à partir de tes sorties.</p>';
+    const main=cards.find(card=>!card.goal.finished) || cards[0];
+    overview.innerHTML=main ? '<article class="goal-card">'+main.base+'</article>' : '<p class="empty-note">Quelle sortie te ferait plaisir ? <button type="button" class="text-link" data-add-goal>Choisir mon premier objectif</button></p>';
   }
 
   function minutesFrom(items) {
@@ -690,11 +514,13 @@
   }
 
   function averageSpeed(items) {
-    const hours = minutesFrom(items) / 60;
-    return hours > 0 ? distanceFrom(items) / hours : null;
+    const measured = items.filter(item=>item.distance!=null && item.distance>0);
+    const hours = minutesFrom(measured) / 60;
+    return hours > 0 ? distanceFrom(measured) / hours : null;
   }
 
   function formatDistance(distance) {
+    if (distance === null || distance === undefined) return "—";
     return `${Number(distance || 0).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`;
   }
 
@@ -710,86 +536,180 @@
 
     document.getElementById("side-name").textContent = name;
     document.getElementById("top-name").textContent = name;
-    document.getElementById("side-tier-label").textContent = state.premium ? "Premium · aperçu" : "Offre gratuite";
+    document.getElementById("side-tier-label").textContent = state.premium ? (premiumPreview ? "Aperçu Premium" : "Premium") : "Offre gratuite";
     document.getElementById("side-avatar").textContent = initial;
     document.getElementById("top-avatar").textContent = initial;
 
-    document.getElementById("stat-tier").textContent = state.premium ? "Premium actif" : "Offre gratuite";
-    document.getElementById("profile-tier").textContent = state.premium ? "Premium · aperçu" : "Gratuite";
+    document.getElementById("profile-tier").textContent = state.premium ? (premiumPreview ? "Aperçu Premium" : "Premium") : "Gratuite";
     document.getElementById("profile-email").textContent = currentUser?.email || "—";
-    document.getElementById("premium-status").textContent = state.premium
-      ? "Aperçu Premium activé sur ton compte de démonstration."
-      : "";
-    document.getElementById("free-ad-banner").hidden = state.premium;
+    document.getElementById("preview-controls").hidden = !previewAvailable;
+    document.getElementById("toggle-preview").textContent = premiumPreview ? "Quitter l’aperçu" : "Essayer les outils pendant 1 h";
+    document.getElementById("preview-copy").textContent = premiumPreview ? "Tu testes les outils gratuitement. Quitte l’aperçu pour retrouver l’accès gratuit." : "Ton compte est gratuit. Cet essai privé se termine à la déconnexion ou au bout d’une heure.";
+    const status = document.getElementById("premium-status");
+    status.hidden = !state.premium;
+    status.textContent = premiumPreview ? "Aperçu Premium actif"
+      : state.premium ? (billingMode === "test" ? "Abonnement de test actif" : "Abonnement Premium actif") : "";
+    document.getElementById("premium-intro").hidden = state.premium;
+    document.getElementById("premium-workspace").hidden = !state.premium;
+    const sponsorBanner = document.getElementById("free-ad-banner");
+    const directSponsor = document.getElementById("sponsor-ad");
+    const adsenseBox = document.getElementById("adsense-ad");
+    const placeholder = document.getElementById("ad-placeholder");
+    sponsorBanner.hidden = state.premium;
+    directSponsor.hidden = !sponsor || state.premium;
+    adsenseBox.hidden = Boolean(sponsor) || !adsense || state.premium;
+    placeholder.hidden = Boolean(sponsor) || Boolean(adsense) || state.premium;
+    if (sponsor && !state.premium) {
+      document.getElementById("sponsor-name").textContent = sponsor.name;
+      document.getElementById("sponsor-description").textContent = sponsor.description;
+      document.getElementById("sponsor-link").href = sponsor.url;
+    }
+    if (!sponsor && adsense && !state.premium && !adsenseLoaded) {
+      adsenseLoaded = true;
+      const advertisement = document.createElement("ins");
+      advertisement.className = "adsbygoogle";
+      advertisement.style.display = "block";
+      advertisement.dataset.adClient = adsense.client;
+      advertisement.dataset.adSlot = adsense.slot;
+      advertisement.dataset.adFormat = "auto";
+      advertisement.dataset.fullWidthResponsive = "true";
+      adsenseBox.replaceChildren(advertisement);
+      const loader = document.createElement("script");
+      loader.async = true;
+      loader.crossOrigin = "anonymous";
+      loader.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + encodeURIComponent(adsense.client);
+      loader.addEventListener("load", () => {
+        try { (window.adsbygoogle = window.adsbygoogle || []).push({}); }
+        catch { placeholder.hidden = false; }
+      }, {once: true});
+      loader.addEventListener("error", () => { adsenseBox.hidden = true; placeholder.hidden = false; }, {once: true});
+      document.head.append(loader);
+    }
+    const checkout = document.getElementById("activate-premium");
+    checkout.disabled = billingMode === "off" || state.premium;
+    checkout.textContent = state.premium ? "Premium actif" : billingMode === "test"
+      ? "Tester le paiement Stripe" : billingMode === "live" ? "Voir l’offre sur Stripe" : "Abonnements à venir";
+    document.getElementById("manage-billing").hidden = billingMode === "off";
+    document.getElementById("premium-example-price").hidden = billingMode === "live";
+    document.getElementById("billing-notice").textContent = billingMode === "test"
+      ? "Mode test Stripe. Utilise uniquement des moyens de paiement de test." : billingMode === "live"
+        ? "Le prix et les conditions sont affichés sur Stripe avant la validation." : "Tarif envisagé. Les abonnements ne sont pas encore ouverts.";
     const sidePremiumPanel = document.querySelector(".side-premium");
     if (sidePremiumPanel) sidePremiumPanel.hidden = state.premium;
-
-
+    updateProgramCreationAccess();
   }
 
   function renderDashboard() {
+    renderWeek(state);
     const recent = recentCompleted();
-    const weekSessions = getWeekSessions(selectedProgramWeek || 1).filter(session => session.kind === "ride");
-    const upcoming = weekSessions.slice(0, 4);
-
+    const today = parisDate();
+    const liveWeeks = state.plan?.weeks?.filter(week => !week.endDate || week.endDate >= today) || [];
+    const upcoming = getAllSessions().filter(session => session.kind === "ride" && !isDone(session) && !state.plan?.missed?.includes(session.id) && (scheduledDate(state.schedule,session.id) ? state.schedule[session.id] >= today : liveWeeks.some(w=>w.weekNumber===session.weekNumber)))
+      .map(session => ({session, date: scheduledDate(state.schedule, session.id)}))
+      .sort((a, b) => (a.date >= today ? a.date : "9999").localeCompare(b.date >= today ? b.date : "9999")).slice(0, 3);
+    const next = upcoming[0];
+    document.getElementById("dashboard-greeting").textContent = state.profile.name ? "Bonjour, " + state.profile.name : "Mon espace vélo";
+    document.getElementById("dashboard-date").textContent = new Intl.DateTimeFormat("fr-FR", {
+      weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris"
+    }).format(new Date());
     document.getElementById("stat-sessions").textContent = recent.length;
     document.getElementById("stat-distance").textContent = formatDistance(distanceFrom(recent));
-    document.getElementById("stat-minutes").textContent = `${minutesFrom(recent)} min`;
-    document.getElementById("stat-planned").textContent = weekSessions.length;
+    document.getElementById("stat-minutes").textContent = minutesFrom(recent) + " min";
     document.getElementById("stat-speed").textContent = formatSpeed(averageSpeed(recent));
-    document.getElementById("stat-plan").textContent = state.plan ? "Actif" : "À créer";
 
-    const mainAction = document.getElementById("dashboard-main-action");
+    const allRides = getAllSessions().filter(session => session.kind === "ride" || session.originalKind === "ride");
+    const validated = allRides.filter(isDone).length;
+    const percent = allRides.length ? Math.round(100 * validated / allRides.length) : 0;
+    document.getElementById("dashboard-program-progress").hidden = !allRides.length;
+    document.getElementById("dashboard-program-progress-label").textContent = `${validated} sur ${allRides.length} séances validées`;
+    document.getElementById("dashboard-program-progress-percent").textContent = percent + " %";
+    const bar = document.getElementById("dashboard-program-progress-bar");
+    bar.style.width = percent + "%";
+    bar.parentElement.setAttribute("aria-valuenow", String(percent));
+
+    const action = document.getElementById("dashboard-main-action");
     const heroTitle = document.getElementById("dashboard-hero-title");
-    if (state.plan) {
-      mainAction.dataset.page = "programme";
-      mainAction.innerHTML = `Voir mon programme
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg>`;
-      heroTitle.textContent = `Ton programme est prêt${state.profile.name ? `, ${state.profile.name}` : ""}.`;
+    const heroLabel = document.getElementById("dashboard-hero-label");
+    const heroDescription = document.getElementById("dashboard-hero-description");
+    delete action.dataset.openSession;
+    action.dataset.page = state.plan ? "programme" : "builder";
+    action.textContent = state.plan ? "Voir mon programme" : "Créer mon programme";
+    if (next) {
+      const {session, date} = next;
+      heroLabel.textContent = date === today ? "Ta séance du jour" : date ? "Ta prochaine séance" : "Ta prochaine séance à placer";
+      heroTitle.textContent = session.title;
+      heroDescription.textContent = [session.duration + " min", session.intensity, date >= today ? shortDay(date) : "Semaine " + session.weekNumber, session.short || session.focus].filter(Boolean).join(" · ");
+      delete action.dataset.page;
+      action.dataset.openSession = session.id;
+      action.textContent = "Voir la séance";
     } else {
-      mainAction.dataset.page = "builder";
-      mainAction.innerHTML = `Créer mon entraînement
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg>`;
-      heroTitle.textContent = "Chaque sortie te fait avancer.";
+      heroLabel.textContent = state.plan ? "Ton cycle" : "Ton premier cycle";
+      heroTitle.textContent = state.plan?.title || "Prépare ton prochain cap.";
+      heroDescription.textContent = state.plan
+        ? "Consulte tes séances et les repères de ton cycle."
+        : "Un programme construit autour de tes objectifs et de tes créneaux.";
     }
-
-    const list = document.getElementById("dashboard-sessions");
-    if (!upcoming.length) {
-      list.innerHTML = `<div class="empty-note">Aucune séance dans ton programme pour le moment. Tu peux en créer une depuis l'onglet Créer.</div>`;
-    } else {
-      list.innerHTML = upcoming.map((session, index) => {
-        const done = isDone(session);
-        return `
-          <div class="session-row ${done ? "completed" : ""}">
-            <div class="session-day"><b>${done ? "✓" : String(index + 1).padStart(2, "0")}</b><small>${session.duration} min</small></div>
-            <div class="session-info"><strong>${escapeHtml(session.title)}</strong><small>${escapeHtml(session.short)}</small></div>
-            ${done
-              ? `<span class="status-pill done">Validée</span>`
-              : `<button class="btn outline small" data-complete="${escapeHtml(session.id)}" type="button">Valider</button>`}
-          </div>
-        `;
-      }).join("");
-    }
-
-    const recentActivities = visibleActivities().slice(0, 3);
-    document.getElementById("dashboard-activity-range").textContent = state.premium
-      ? "Tes sorties des 12 derniers mois"
-      : "Tes sorties du dernier mois";
-    const recentContainer = document.getElementById("dashboard-recent-activities");
-    if (!recentActivities.length) {
-      recentContainer.innerHTML = `<div class="empty-note">Tes sorties récentes apparaîtront ici après leur enregistrement.</div>`;
-    } else {
-      recentContainer.innerHTML = recentActivities.map(item => `
-        <div class="recent-activity-mini">
-          <div class="recent-activity-dot">✓</div>
-          <div class="session-info"><strong>${escapeHtml(item.title)}</strong><small>${new Date(item.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} · ${formatDistance(item.distance)} · ${formatSpeed(item.averageSpeed)}</small></div>
-        </div>
-      `).join("");
-    }
+    document.getElementById("dashboard-sessions").innerHTML = upcoming.length ? upcoming.map(({session, date}) => `
+      <div class="session-row">
+        <div class="session-day" aria-hidden="true">${session.duration}<small>min</small></div>
+        <div class="session-info"><strong>${escapeHtml(session.title)}</strong><small>${date >= today ? escapeHtml(shortDay(date)) : "Semaine " + session.weekNumber}</small></div>
+        <button class="btn outline small" type="button" data-open-session="${escapeHtml(session.id)}">Voir</button>
+      </div>`).join("") : `<div class="empty-note">${state.plan ? "Aucune séance restante dans les semaines à venir." : "Crée un programme pour retrouver ici tes prochaines sorties."}</div>`;
+    const activities = visibleActivities().slice(0, 3);
+    document.getElementById("dashboard-activity-range").textContent = state.premium ? "Sur les 12 derniers mois" : "Sur le dernier mois";
+    document.getElementById("dashboard-recent-activities").innerHTML = activities.length
+      ? activities.map(item => `<div class="recent-activity-mini"><div class="recent-activity-dot" aria-hidden="true">✓</div><div class="session-info"><strong>${escapeHtml(item.title)}</strong><small>${shortDay(parisDate(new Date(item.date)))} · ${formatDistance(item.distance)} · ${formatSpeed(item.averageSpeed)}</small></div></div>`).join("")
+      : '<div class="empty-note">Tes sorties apparaîtront ici après leur enregistrement.</div>';
     renderGoals();
   }
 
+
+
+  function renderCoach() {
+    const plan = state.plan;
+    const panel = document.getElementById("programme-coach");
+    const readiness = plan?.readiness;
+    const quick = document.getElementById("readiness-quick");
+    quick.hidden = !readiness;
+    if (readiness) {
+      quick.textContent = readiness.title;
+      quick.dataset.status = readiness.status;
+    }
+    panel.hidden = !plan?.feedback;
+    if (panel.hidden) return;
+    const feedback = plan.feedback;
+    document.getElementById("feedback-description").textContent = feedbackText(feedback.signal);
+    const speed = document.getElementById("feedback-speed");
+    speed.hidden = !feedback.comparison;
+    if (feedback.comparison) {
+      const {percent, baseline, count} = feedback.comparison;
+      const delta = new Intl.NumberFormat("fr-FR", {signDisplay: "exceptZero"}).format(percent);
+      speed.textContent = `${delta} % par rapport à ${formatSpeed(baseline)}, sur ${count} sorties comparables.`;
+    }
+    const change = document.getElementById("feedback-change");
+    change.hidden = !feedback.adjusted;
+    if (feedback.adjusted) {
+      const {before, after} = feedback.adjusted;
+      change.textContent = before === after ? `Prochaine sortie maintenue à ${after} min en endurance facile.`
+        : `Prochaine sortie de ${before} à ${after} min.`;
+    }
+    const card = document.getElementById("readiness-card");
+    card.hidden = !plan.readiness;
+    if (plan.readiness) {
+      card.dataset.status = plan.readiness.status;
+      document.getElementById("readiness-title").textContent = plan.readiness.title;
+      document.getElementById("readiness-detail").textContent = plan.readiness.text;
+      document.getElementById("revise-target").hidden = !plan.target || plan.target.type === "other";
+    }
+    document.getElementById("coach-button").hidden = !coachAvailable;
+  }
+
   function renderProgramme() {
+    renderArchives(state);
+    document.getElementById("availability-editor").hidden = !(state.plan?.startDate && state.plan.weeks.some(w=>w.endDate>=parisDate()));
+    document.getElementById("cycle-slots").value = Math.min(4,state.profile.frequency);
+    document.getElementById("cycle-minutes").value = state.profile.duration;
+    renderCoach();
     const weeks = Array.isArray(state.plan?.weeks) ? state.plan.weeks : [];
     const weekSelect = document.getElementById("programme-week-select");
     if (!state.plan || !weeks.length) {
@@ -799,12 +719,11 @@
       document.getElementById("programme-duration-chip").textContent = "Aucun cycle actif";
       document.getElementById("programme-frequency-chip").textContent = "À personnaliser";
       document.getElementById("programme-level-chip").textContent = "Profil prêt";
-      document.getElementById("programme-source-chip").textContent = "Pas encore créé";
       document.getElementById("programme-summary").textContent = "Ton programme apparaîtra ici une fois créé.";
       document.getElementById("programme-week-focus").textContent = "Commence par choisir un objectif et le rythme qui te convient.";
       weekSelect.innerHTML = "";
       weekSelect.disabled = true;
-      document.getElementById("programme-list").innerHTML = `<div class="programme-empty"><div class="programme-empty-mark">↗</div><h3>Pas encore de programme</h3><p>Quelques informations suffisent pour préparer tes prochaines semaines. Les séances seront à placer librement selon tes disponibilités.</p><button class="btn" type="button" data-page="builder">Créer mon programme</button></div>`;
+      document.getElementById("programme-list").innerHTML = `<div class="programme-empty"><h3>Pas encore de programme</h3><p>Choisis un objectif, tes créneaux et le temps que tu peux consacrer à tes sorties.</p><button class="btn" type="button" data-page="builder">Créer mon programme</button></div>`;
       return;
     }
     weekSelect.disabled = false;
@@ -821,10 +740,12 @@
     const goalDaySessions = selectedWeek.sessions.filter(session => session.kind === "event");
 
     document.getElementById("programme-objective-title").textContent = state.plan.title || getObjectiveTitle();
-    document.getElementById("programme-objective-summary").textContent = state.plan.summary || getObjectiveDescription();
+    document.getElementById("programme-objective-summary").textContent = state.plan.goalDate
+      ? "Échéance le " + shortDay(state.plan.goalDate)
+      : state.plan.generatedBy === "legacy" ? state.plan.summary || getObjectiveDescription() : "Place tes séances selon tes créneaux.";
 
     const goalProgress = document.getElementById("goal-progress");
-    if (state.profile.goalMode === "target") {
+    if (state.plan.goalDate) {
       const allRides = getAllSessions().filter(session => session.kind === "ride");
       const completedRides = allRides.filter(session => isDone(session)).length;
       const percentage = allRides.length ? Math.min(100, completedRides / allRides.length * 100) : 0;
@@ -839,13 +760,14 @@
       document.getElementById("goal-progress-bar").style.width = "0%";
     }
 
-    document.getElementById("programme-duration-chip").textContent = `${weeks.length} semaines`;
+    document.getElementById("programme-duration-chip").textContent = `${weeks.length} semaine${weeks.length > 1 ? "s" : ""}`;
     document.getElementById("programme-frequency-chip").textContent = `${ridingSessions.length} sortie${ridingSessions.length > 1 ? "s" : ""} / semaine`;
     const levelLabels = { debutant: "Débutant", occasionnel: "De temps en temps", regulier: "Régulier", tres_regulier: "Très régulier" };
     document.getElementById("programme-level-chip").textContent = levelLabels[state.profile.level] || "Niveau personnalisé";
-    document.getElementById("programme-source-chip").textContent = state.plan.generatedBy === "ai" ? "Créé avec l'IA" : "Programme de démonstration";
     document.getElementById("programme-summary").textContent = `${ridingSessions.length} sortie${ridingSessions.length > 1 ? "s" : ""} à placer librement${recoverySessions.length ? ` · ${recoverySessions.length} créneau${recoverySessions.length > 1 ? "x" : ""} de récupération` : ""}`;
-    document.getElementById("programme-week-focus").textContent = `Objectif de la semaine ${selectedWeek.weekNumber} : ${selectedWeek.focus}`;
+    const dates = selectedWeek.startDate && selectedWeek.endDate
+      ? `Du ${shortDay(selectedWeek.startDate)} au ${shortDay(selectedWeek.endDate)} · ` : "";
+    document.getElementById("programme-week-focus").textContent = dates + selectedWeek.focus;
 
     let rideNumber = 0;
     const container = document.getElementById("programme-list");
@@ -854,52 +776,61 @@
       return;
     }
 
-    container.innerHTML = selectedWeek.sessions.map((session, index) => {
-      const done = session.kind === "event" ? Boolean(state.plan.goalDayCompleted) : isDone(session);
-      const completedEntry = state.completed.find(item => item.sessionId === session.id);
+    const guide = ridingSessions.length ? `<details class="programme-effort-guide">
+      <summary>Comprendre l’effort sur 10</summary>
+      <p><strong>2/10</strong> Très facile, conversation normale.</p>
+      <p><strong>3 à 4/10</strong> Facile, tu peux parler en phrases complètes.</p>
+      <p><strong>5/10</strong> Soutenu et contrôlé, tu peux dire une courte phrase.</p>
+      <p>Règle ton effort selon tes sensations et les conditions de la sortie.</p>
+      </details>` : "";
+    const view = String(state.plan.id) + "/" + selectedWeek.weekNumber;
+    const previouslyOpen = container.querySelector("details.session-card[open]")?.dataset.sessionId;
+    const openId = focusedSessionId || (container.dataset.view === view ? previouslyOpen
+      : (ridingSessions.find(session => !isDone(session)) || selectedWeek.sessions[0])?.id);
+    container.dataset.view = view;
+    focusedSessionId = "";
+    container.innerHTML = guide + selectedWeek.sessions.map(session => {
       const recovery = session.kind === "recovery";
       const eventDay = session.kind === "event";
-      if (!recovery && !eventDay) rideNumber += 1;
-      const label = eventDay ? "Jour J" : recovery ? "Récupération" : `Sortie ${rideNumber}`;
-      const segmentsHtml = eventDay
-        ? "Prends le temps de vérifier ton organisation et les conditions avant de partir. Le jour J doit rester adapté à ton état de forme."
-        : recovery
-          ? "Ce créneau est prévu pour récupérer. Aucune sortie vélo n'est nécessaire."
-          : (session.segments || []).map(segment => `<strong>${escapeHtml(segment.name)} · ${segment.minutes} min</strong> — ${escapeHtml(segment.instruction)}`).join("<br>");
-      return `
-        <article class="session-card ${recovery ? "recovery-card" : ""} ${eventDay ? "goal-day-card" : ""} ${done ? "completed" : ""}">
-          <div class="session-number">${done ? "✓" : String(index + 1).padStart(2, "0")}</div>
-          <div>
-            ${eventDay ? '<span class="goal-day-badge">ÉTAPE FINALE</span>' : ""}
-            <h3>${escapeHtml(session.title)}</h3>
-            <p>${escapeHtml(session.desc)}</p>
-            <div class="chips">
-              <span class="chip">${label}</span>
-              <span class="chip">${recovery ? "Repos" : eventDay ? "Objectif final" : `${session.duration} min`}</span>
-              <span class="chip">${escapeHtml(session.intensity || "Effort facile")}</span>
-            </div>
-            <div class="notice" style="margin:9px 0 0">${escapeHtml(session.goalNote || "")}</div>
-            <div class="session-detail" id="detail-${escapeHtml(session.id)}">
-              <strong>${eventDay ? "Ton Jour J" : recovery ? "Récupération" : "Déroulé conseillé"}</strong><br>${segmentsHtml}
-            </div>
-            ${done && eventDay ? '<div class="completed-summary">Objectif marqué comme réalisé. Bravo pour le chemin parcouru !</div>' : ""}
-            ${done && completedEntry ? `<div class="completed-summary">Sortie validée : ${formatDistance(completedEntry.distance)} · ${completedEntry.duration} min · ${formatSpeed(completedEntry.averageSpeed)}</div>` : ""}
-          </div>
-          <div class="session-actions">
-            <span class="status-pill ${done ? "done" : ""}">${eventDay ? done ? "Réalisé" : "À venir" : recovery ? "Repos prévu" : done ? "Validée" : "À faire"}</span>
-            <button class="detail-toggle" data-detail="${escapeHtml(session.id)}" type="button">Détails ↓</button>
-            ${eventDay ? `<button class="btn small ${done ? "secondary" : "outline"}" data-mark-goal-day type="button">${done ? "Annuler la validation" : "J'ai réalisé mon objectif"}</button>` : recovery ? "" : `<button class="btn small ${done ? "secondary" : "outline"}" data-complete="${escapeHtml(session.id)}" type="button">${done ? "Modifier la sortie" : "Valider / enregistrer"}</button>`}
-          </div>
-        </article>
-      `;
+      const done = eventDay ? Boolean(state.plan.goalDayCompleted) : isDone(session);
+      const completed = state.completed.find(item => item.sessionId === session.id);
+      const date = scheduledDate(state.schedule, session.id);
+      const role = eventDay ? "Jour J" : recovery ? "Repos prévu" : "Sortie " + (++rideNumber);
+      const missed = state.plan.missed?.includes(session.id);
+      const stateLabel = done ? "Réalisée" : missed ? "Non réalisée" : state.plan.moved?.includes(session.id) ? "Déplacée" : session.adjustment ? "Séance ajustée" : recovery || eventDay ? "" : "Prévue";
+      const summary = [role, stateLabel, date ? shortDay(date) : "", !recovery && !eventDay ? session.intensity : ""].filter(Boolean).join(" · ");
+      const workout = !recovery && !eventDay ? renderWorkout(session, {showTotal: false}) : "";
+      let actions = "";
+      if (eventDay) {
+        actions = `<button class="btn outline small" data-mark-goal-day type="button">${done ? "Annuler la validation" : "Marquer l’objectif réalisé"}</button>`;
+      } else if (!recovery) {
+        actions = `<button class="btn small" data-complete="${escapeHtml(session.id)}" type="button">${done ? "Modifier la sortie" : "Marquer comme réalisée"}</button>`;
+        if (!done && visibleActivities().some(a=>!a.sessionId)) actions += `<button class="btn outline small" data-link-existing="${escapeHtml(session.id)}">Associer une sortie existante</button>`;
+        if (!done) actions += `<button class="btn outline small" data-plan-date data-session-id="${escapeHtml(session.id)}" type="button">${date ? "Déplacer la séance" : "Planifier"}</button>`;
+        if (!done) actions += `<button class="btn plain small" data-missed="${escapeHtml(session.id)}">${missed?"Remettre au programme":"Indiquer non réalisée"}</button>`;
+        if (state.premium && workout) actions += `<button class="btn outline small" data-premium-open="timer" data-session-id="${escapeHtml(session.id)}" type="button">Mode séance</button>`;
+      }
+      return `<details class="session-card${recovery ? " recovery-card" : ""}${eventDay ? " goal-day-card" : ""}${done ? " completed" : ""}" data-session-id="${escapeHtml(session.id)}" name="programme-sessions"${session.id === openId ? " open" : ""}>
+        <summary class="session-header">
+          <span class="session-heading"><strong>${escapeHtml(session.title)}</strong><small>${escapeHtml(summary)}</small></span>
+          <span class="session-duration">${recovery ? "Repos" : eventDay ? "Objectif" : session.duration + " min"}</span>
+        </summary>
+        <div class="session-body">
+          <p>${escapeHtml(session.focus || session.desc || session.short || "")}</p>
+          ${workout}
+          ${completed ? `<div class="completed-summary">Sortie enregistrée · ${formatDistance(completed.distance)} · ${completed.duration} min · ${formatSpeed(completed.averageSpeed)}</div>` : ""}
+          ${eventDay && session.goalNote ? `<p class="notice">${escapeHtml(session.goalNote)}</p>` : ""}
+          ${actions ? `<div class="session-actions">${actions}</div>` : ""}
+        </div>
+      </details>`;
     }).join("");
-    document.getElementById("stat-planned").textContent = getWeekSessions(selectedProgramWeek || 1).filter(session => session.kind === "ride").length;
   }
 
   function renderProgress() {
     const weeks = [];
 
-    for (let index = 3; index >= 0; index -= 1) {
+    const chartWeeks=Number(document.getElementById("progress-window").value);
+    for (let index = chartWeeks-1; index >= 0; index -= 1) {
       const start = new Date();
       start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - index * 7);
       start.setHours(0, 0, 0, 0);
@@ -925,18 +856,21 @@
       <div class="chart-col">
         <strong>${week.minutes} min</strong>
         <div class="bar-track">
-          <div class="bar-fill" style="height:${Math.max(2, week.minutes / maximum * 100)}%"></div>
+          <div class="bar-fill" style="height:${week.minutes / maximum * 100}%"></div>
         </div>
         <small>${week.label}</small>
       </div>
     `).join("");
 
+    const chart=document.getElementById("progress-chart");
+    chart.classList.toggle("no-data", !weeks.some(w=>w.count));
+    if (!weeks.some(w=>w.count)) chart.innerHTML='<p class="empty-note">Aucune sortie enregistrée sur cette période. <button type="button" class="text-link" data-add-activity>Ajouter une sortie</button></p>';
     const recent = recentCompleted();
 
     document.getElementById("progress-summary").innerHTML = `
       <div class="summary-line">
-        <span>Séances validées</span>
-        <strong>${recent.length}</strong>
+        <span>Sorties enregistrées</span><strong>${recent.length}</strong></div><div class="summary-line"><span>Séances liées au programme</span>
+        <strong>${recent.filter(a=>a.sessionId).length}</strong>
       </div>
       <div class="summary-line">
         <span>Distance parcourue</span>
@@ -961,9 +895,7 @@
     document.getElementById("history-count").textContent =
       `${state.completed.length} activité${state.completed.length > 1 ? "s" : ""}`;
 
-    document.getElementById("chart-range").textContent = state.premium
-      ? "4 dernières semaines"
-      : "Aperçu 4 semaines";
+    document.getElementById("chart-range").textContent = chartWeeks + " semaines · minutes";
   }
 
   function activityCardMarkup(item) {
@@ -982,7 +914,7 @@
         <div class="activity-card-top">
           <div class="activity-card-title">
             <h3>${escapeHtml(item.title || "Sortie vélo")}</h3>
-            <p>${escapeHtml(dateLabel)}${item.sessionId ? " · Séance du programme" : " · Sortie libre"}</p>
+            <p>${escapeHtml(dateLabel)}${item.sessionId ? " · Séance du programme" : " · Sortie libre"} · ${escapeHtml(({route:"Route",vtt:"VTT",gravel:"Gravel",urbain:"Urbain",loisir:"Loisir"})[item.discipline] || "Vélo")}</p>
           </div>
           <span class="activity-date-badge">✓ Enregistrée</span>
         </div>
@@ -991,25 +923,27 @@
           <div class="activity-primary-metric"><strong>${Number(item.duration) || 0} min</strong><span>Temps réalisé</span></div>
           <div class="activity-primary-metric"><strong>${formatSpeed(item.averageSpeed)}</strong><span>Vitesse moyenne</span></div>
         </div>
+        <details class="activity-details"><summary>Détails de la sortie</summary>
         ${extras.length ? `<div class="activity-secondary-metrics">${extras.map(([value, suffix, label]) => `<div class="activity-secondary-metric"><strong>${metricText(Number(value), suffix)}</strong><span>${label}</span></div>`).join("")}</div>` : `<div class="empty-note">Aucune mesure complémentaire renseignée pour cette sortie.</div>`}
+        ${item.notes ? `<p class="activity-card-notes">${escapeHtml(item.notes)}</p>` : ""}</details>
         <div class="activity-card-footer">
           <span class="activity-feeling">${escapeHtml(feelingLabel(item.feeling))}</span>
-          <button class="btn outline small" data-edit-activity="${escapeHtml(item.id)}" type="button">Modifier la sortie</button>
+          <div class="activity-actions"><button class="btn outline small" data-edit-activity="${escapeHtml(item.id)}" type="button">Modifier</button><button class="btn plain small" data-delete-activity="${escapeHtml(item.id)}" type="button">Supprimer</button></div>
         </div>
-        ${item.notes ? `<p class="activity-card-notes">${escapeHtml(item.notes)}</p>` : ""}
       </article>
     `;
   }
 
   function renderActivities() {
-    const visible = visibleActivities();
+    const query=document.getElementById("activities-filter").value.trim().toLocaleLowerCase("fr");
+    const visible = visibleActivities().filter(a=>[a.title,a.discipline,a.notes].join(" ").toLocaleLowerCase("fr").includes(query));
     const list = document.getElementById("activities-list");
     const rangeNote = state.premium ? "Historique visible : 12 derniers mois avec Premium." : "Historique visible : 1 mois avec l'offre gratuite.";
     document.getElementById("activities-period-note").textContent = rangeNote;
     document.getElementById("activities-count").textContent = `${visible.length} activité${visible.length > 1 ? "s" : ""}`;
     list.innerHTML = visible.length
       ? visible.map(activityCardMarkup).join("")
-      : `<div class="empty-note">Aucune sortie sur cette période. Ajoute une activité ou enregistre une séance de ton programme.</div>`;
+      : query ? `<div class="empty-note">Aucune sortie ne correspond à cette recherche.</div>` : `<div class="empty-note">Aucune sortie pour cette période. <button class="text-link" data-add-activity>Ajouter ma première sortie</button></div>`;
 
     const older = state.completed.filter(item => {
       const cutoff = new Date();
@@ -1019,128 +953,80 @@
     const locked = document.getElementById("activities-locked-note");
     locked.hidden = !older;
     locked.textContent = state.premium
-      ? `${older} activité(s) plus ancienne(s) que 12 mois restent conservées sur cet appareil, mais ne figurent pas dans cette vue.`
-      : `${older} activité(s) plus ancienne(s) que 1 mois sont conservées sur cet appareil. L'aperçu Premium permet de consulter jusqu'à 12 mois d'historique.`;
+      ? `${older} activité(s) plus ancienne(s) que 12 mois restent conservées dans ton compte et restent disponibles dans ta sauvegarde.`
+      : `${older} activité(s) plus ancienne(s) que 1 mois sont conservées dans ton compte. Premium affiche jusqu’à 12 mois d’historique.`;
   }
 
   function renderPremiumMetrics() {
     const summary = getTrainingMetrics();
     const metrics = [
       [summary.averagePower, " W", "Puissance moyenne", 0],
-      [summary.averageHeartRate, " bpm", "FC moyenne", 0],
+      [summary.averageHeartRate, " bpm", "Fréquence cardiaque", 0],
       [summary.averageCadence, " tr/min", "Cadence moyenne", 0],
-      [summary.averageSpeed, " km/h", "Vitesse calculée", 1],
+      [summary.averageSpeed, " km/h", "Vitesse moyenne", 1],
       [summary.averageElevation, " m", "Dénivelé moyen", 0]
     ];
-    document.getElementById("premium-metrics-summary").innerHTML = metrics.map(([value, suffix, label, decimals]) => `
-      <div class="premium-metric"><strong>${state.premium ? (value === null ? "—" : metricText(value, suffix, decimals)) : "Premium"}</strong><span>${label}</span></div>
-    `).join("");
-
-    const now = Date.now();
-    const currentStart = now - 30 * 86400000;
-    const previousStart = now - 60 * 86400000;
-    const current = state.completed.filter(item => {
-      const timestamp = new Date(item.date).getTime();
-      return timestamp >= currentStart && timestamp <= now;
-    });
-    const previous = state.completed.filter(item => {
-      const timestamp = new Date(item.date).getTime();
-      return timestamp >= previousStart && timestamp < currentStart;
-    });
-    const comparison = [
-      [current.length, previous.length, "Sorties enregistrées", ""],
-      [distanceFrom(current), distanceFrom(previous), "Distance consignée", " km"],
-      [minutesFrom(current) / 60, minutesFrom(previous) / 60, "Temps à vélo", " h"]
-    ];
-    document.getElementById("premium-monthly-report").innerHTML = comparison.map(([value, oldValue, label, suffix]) => {
-      if (!state.premium) {
-        return `<div class="premium-metric"><strong>Premium</strong><span>${label}</span></div>`;
-      }
-      const difference = Number(value) - Number(oldValue);
-      const formatted = Number(value).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-      const previousFormatted = Number(oldValue).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-      const comparisonLabel = oldValue === 0
-        ? (value > 0 ? "Nouveau" : "Aucune sortie")
-        : `${difference > 0 ? "+" : ""}${difference.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}${suffix} vs période précédente`;
-      return `<div class="premium-metric"><strong>${formatted}${suffix}</strong><span>${label}</span><small style="display:block;margin-top:6px;color:#66816e;font-size:9px">Avant : ${previousFormatted}${suffix} · ${comparisonLabel}</small></div>`;
-    }).join("");
-
-    const note = document.getElementById("premium-metrics-note");
-    if (!state.premium) {
-      note.textContent = "Les mesures peuvent être enregistrées dans toutes les formules. Active l'aperçu Premium pour consulter leurs moyennes sur 12 mois.";
-    } else if (!summary.sampleSize) {
-      note.textContent = "Aucune activité n'est encore disponible pour calculer des moyennes. Ajoute tes sorties et renseigne les mesures fournies par ton compteur.";
-    } else {
-      note.textContent = `${summary.sampleSize} activité(s) des 12 derniers mois prises en compte. Les moyennes utilisent les durées réelles comme pondération lorsqu'une mesure est disponible.`;
-    }
-    document.getElementById("premium-monthly-note").textContent = state.premium
-      ? "Comparaison des 30 derniers jours avec les 30 jours précédents. Ces chiffres décrivent ton historique et ne constituent pas une consigne d'entraînement."
-      : "Le bilan détaillé et les comparaisons de périodes sont disponibles dans l'aperçu Premium. L'offre gratuite conserve les statistiques essentielles.";
+    document.getElementById("premium-metrics-summary").innerHTML = metrics.map(([value, suffix, label, decimals]) =>
+      `<div class="premium-metric"><strong>${metricText(value, suffix, decimals)}</strong><span>${label}</span></div>`
+    ).join("");
+    document.getElementById("premium-metrics-note").textContent = summary.sampleSize
+      ? `${summary.sampleSize} sorties sur la période. Les moyennes pondèrent les mesures par le temps de sortie.`
+      : "Ajoute une sortie pour voir les moyennes de ton compte.";
   }
 
-  function openGoalModal() {
-    if (!state.premium && state.goals.length >= 1) {
-      showModal("Un seul objectif avec l'offre gratuite", "Tu peux suivre un objectif à la fois avec l'offre gratuite. L'aperçu Premium permet d'en ajouter plusieurs en parallèle.");
-      return;
-    }
-    if (state.goals.length >= 10) {
-      toast("Tu as atteint la limite de 10 objectifs dans cette démonstration.");
-      return;
-    }
-    document.getElementById("goal-title").value = "";
-    document.getElementById("goal-type").value = "distance";
-    document.getElementById("goal-target").value = "";
-    document.getElementById("goal-deadline").value = "";
-    document.getElementById("goal-modal-backdrop").classList.add("show");
-    document.getElementById("goal-title").focus();
+  function syncGoalField() {
+    const target=document.getElementById("goal-target");
+    const optional=["event","free"].includes(document.getElementById("goal-type").value);
+    target.required=!optional;
+    target.disabled=optional;
+    target.closest(".field").hidden=optional;
   }
-
-  function saveGoalFromForm(event) {
+  function openGoalModal(goal = null) {
+    if (!goal && state.goals.filter(g=>!g.finished).length >= (state.premium?10:1)) {
+      showModal("Objectifs en cours", "Termine un objectif pour en ajouter un autre. Tu peux consulter et modifier ceux de ton compte à tout moment.");
+      return;
+    }
+    editingGoalId=goal?.id || null;
+    document.getElementById("goal-modal-title").textContent=goal?"Modifier mon objectif":"Ajouter un objectif";
+    document.getElementById("goal-title").value=goal?.title || "";
+    document.getElementById("goal-type").value=goal?.type || "distance";
+    document.getElementById("goal-type").disabled=goal?.source==="program";
+    document.getElementById("goal-target").value=goal?.targetValue || "";
+    document.getElementById("goal-deadline").value=goal?.deadline || "";
+    syncGoalField();
+    const activeCap=goal?.source==="program" && goal.planId===state.plan?.id && state.plan.target;
+    document.getElementById("linked-goal-tip").hidden=!activeCap;
+    if (activeCap) { const target=document.getElementById("goal-target");target.closest(".field").hidden=true;target.disabled=true; }
+    openOverlay("goal-modal-backdrop","goal-title");
+  }
+  async function saveGoalFromForm(event) {
     event.preventDefault();
-    if (!state.premium && state.goals.length >= 1) {
-      toast("Un seul objectif est disponible dans l'offre gratuite.");
-      closeGoalModal();
-      return;
-    }
-    const title = document.getElementById("goal-title").value.trim();
-    const type = document.getElementById("goal-type").value;
-    const targetValue = Number(document.getElementById("goal-target").value);
-    const deadline = document.getElementById("goal-deadline").value;
-    if (!title || !Number.isFinite(targetValue) || targetValue <= 0 || targetValue > 100000) {
-      toast("Vérifie le nom et la valeur de ton objectif.");
-      return;
-    }
-    if (deadline && new Date(`${deadline}T12:00:00`) < new Date(new Date().toDateString())) {
-      toast("Choisis une échéance future ou laisse ce champ vide.");
-      return;
-    }
-    state.goals.push({
-      id: `goal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title,
-      type,
-      targetValue,
-      deadline,
-      createdAt: new Date().toISOString(),
-      source: "manual"
-    });
-    save();
-    closeGoalModal();
-    renderGoals();
-    toast("Objectif ajouté.");
+    const title=document.getElementById("goal-title").value.trim();
+    const type=document.getElementById("goal-type").value;
+    const targetValue=["event","free"].includes(type)?null:Number(document.getElementById("goal-target").value);
+    const deadline=document.getElementById("goal-deadline").value;
+    if (!title || (targetValue!==null && (!(targetValue>0) || targetValue>100000 || (type==="activities" && !Number.isInteger(targetValue))))) {toast("Vérifie le nom de ton objectif et sa cible.");return;}
+    const existing=state.goals.find(g=>g.id===editingGoalId);
+    if (deadline && deadline<parisDate() && deadline!==existing?.deadline) {toast("Choisis une échéance à venir.");return;}
+    const updated={...(existing || {id:"goal-"+crypto.randomUUID(),source:"manual",createdAt:new Date().toISOString()}),title,type,targetValue,deadline};
+    if (existing) state.goals=state.goals.map(g=>g.id===existing.id?updated:g); else state.goals.push(updated);
+    save(); closeGoalModal(); renderGoals();
+    if (await syncAccountData()) toast(existing?"Objectif modifié.":"Objectif ajouté.");
   }
 
   function closeGoalModal() {
-    document.getElementById("goal-modal-backdrop").classList.remove("show");
+    closeOverlay("goal-modal-backdrop");
   }
 
   function renderProfile() {
     const profile = state.profile;
-    if (dataFileHandle) {
-      updateDataFileStatus(`Fichier mémorisé : ${dataFileHandle.name}.`, "connected");
-    }
-
+    document.getElementById("profile-place").value = profile.ridingPlace || "both";
+    document.getElementById("profile-reference").value = profile.referenceMinutes ?? "";
+    document.getElementById("profile-speed").value = profile.referenceSpeed ?? "";
+    document.getElementById("storage-explained").textContent = authConfig.local ? "Sur cet ordinateur, le serveur enregistre ton compte et ton carnet dans la base SQLite .local-data/rythelo.sqlite. Effacer les cookies ferme ta session. Reconnecte-toi sur le même serveur pour retrouver tes sorties." : "Ton carnet est conservé dans la base en ligne D1. Le même compte sur ce site retrouve les mêmes données sur un autre appareil. Effacer les cookies te déconnecte.";
     document.getElementById("first-name").value = profile.name || "";
-    document.getElementById("profile-gender").value = profile.gender || "";
+    document.getElementById("profile-physio").checked = Boolean(profile.allowPhysiology);
+    document.getElementById("legacy-import-box").hidden = !importCandidate;
     document.getElementById("profile-discipline").value = profile.discipline || "route";
     document.getElementById("profile-level").value = profile.level;
     document.getElementById("profile-goal").value = profile.generalGoal || profile.goal;
@@ -1157,10 +1043,16 @@
     document.getElementById("duration").value = String(profile.duration);
     document.getElementById("availability").value = profile.availability || "week";
 
-    document.getElementById("general-weeks").value = String(profile.planWeeks || 8);
-    document.getElementById("target-weeks").value = String(profile.planWeeks || 8);
+    for (const id of ["general-weeks", "target-weeks"]) {
+      const select = document.getElementById(id);
+      const value = String(profile.planWeeks);
+      select.value = [...select.options].some(option => option.value === value) ? value : "8";
+    }
     document.getElementById("target-type").value = profile.targetType || "distance";
     document.getElementById("target-description").value = profile.targetDescription || "";
+    document.getElementById("target-value").value = profile.targetValue ?? "";
+    document.getElementById("reference-minutes").value = profile.referenceMinutes ?? "";
+    document.getElementById("reference-speed").value = profile.referenceSpeed ?? "";
     document.getElementById("target-date").value = profile.deadlineDate || "";
 
     const goalMode = profile.goalMode || "progress";
@@ -1168,7 +1060,6 @@
     document.querySelector(`input[name="timeline-mode"][value="${profile.timelineMode || "weeks"}"]`).checked = true;
 
     syncGoalMode();
-    syncTimelineMode();
   }
 
   function renderPage(page) {
@@ -1176,17 +1067,25 @@
     if (page === "programme") renderProgramme();
     if (page === "progression") renderProgress();
     if (page === "activites") renderActivities();
-    if (page === "profil") renderProfile();
-    if (page === "premium") { renderIdentity(); renderPremiumMetrics(); }
+    if (page === "objectifs") renderGoals();
+    if (page === "calendrier") premiumWorkspace.calendar();
+    if (page === "profil") {renderProfile(); void loadStrava();}
+    if (page === "premium") {
+      renderIdentity();
+      renderPremiumMetrics();
+      premiumWorkspace.render();
+    }
   }
 
   function renderAll() {
     renderIdentity();
+    updateProgramCreationAccess();
     renderDashboard();
     renderProgramme();
     renderProgress();
     renderActivities();
     renderPremiumMetrics();
+    premiumWorkspace.render();
     renderProfile();
   }
 
@@ -1201,6 +1100,8 @@
 
     progressOptions.hidden = mode !== "progress";
     targetOptions.hidden = mode !== "target";
+    syncTargetType();
+    syncTimelineMode();
 
     document.querySelectorAll(".choice-card").forEach(card => {
       const input = card.querySelector('input[name="goal-mode"]');
@@ -1208,11 +1109,35 @@
     });
   }
 
+  function syncTargetType() {
+    const type = document.getElementById("target-type").value;
+    const field = document.getElementById("target-value-field");
+    const input = document.getElementById("target-value");
+    const targetMode = document.getElementById("goal-mode-target").checked;
+    const settings = {
+      distance: ["Distance visée en km", 1, 500, "0.1", 80],
+      event: ["Distance de l’événement en km (facultatif)", 1, 500, "0.1", 80],
+      duration: ["Durée de sortie visée en minutes", 15, 600, 1, 90],
+      regularity: ["Nombre de sorties visé par semaine", 1, 7, 1, 3]
+    };
+    field.hidden = !settings[type];
+    input.disabled = !targetMode || !settings[type];
+    input.required = targetMode && ["distance", "duration", "regularity"].includes(type);
+    if (settings[type]) {
+      const [label, min, max, step, sample] = settings[type];
+      document.getElementById("target-value-label").textContent = label;
+      Object.assign(input, {min, max, step, placeholder: String(sample)});
+    }
+  }
+
   function syncTimelineMode() {
     const mode = document.querySelector('input[name="timeline-mode"]:checked').value;
 
     document.getElementById("target-weeks-option").hidden = mode !== "weeks";
     document.getElementById("target-date-option").hidden = mode !== "date";
+    const dateInput = document.getElementById("target-date");
+    dateInput.disabled = mode !== "date" || !document.getElementById("goal-mode-target").checked;
+    dateInput.required = !dateInput.disabled;
   }
 
   function collectProfile() {
@@ -1226,6 +1151,9 @@
       generalGoal: document.getElementById("general-goal").value,
       targetType: document.getElementById("target-type").value,
       targetDescription: document.getElementById("target-description").value.trim(),
+      targetValue: Number(document.getElementById("target-value").value) || null,
+      referenceMinutes: Number(document.getElementById("reference-minutes").value) || null,
+      referenceSpeed: Number(document.getElementById("reference-speed").value) || null,
       timelineMode,
       frequency: Number(document.getElementById("frequency").value),
       duration: Number(document.getElementById("duration").value),
@@ -1237,7 +1165,7 @@
       profile.planWeeks = Number(document.getElementById("general-weeks").value);
       profile.goal = profile.generalGoal;
     } else {
-      if (!profile.targetDescription) {
+      if (profile.targetType === "other" && !profile.targetDescription) {
         toast("Décris d'abord l'objectif que tu souhaites préparer.");
         return null;
       }
@@ -1250,36 +1178,19 @@
           return null;
         }
 
-        const targetDate = new Date(`${profile.deadlineDate}T12:00:00`);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        if (Number.isNaN(targetDate.getTime()) || targetDate <= today) {
-          toast("La date doit être située dans le futur.");
+        const days = (Date.parse(profile.deadlineDate) - Date.parse(parisDate())) / 86_400_000;
+        const weeksUntilTarget = Math.ceil(days / 7);
+        if (!Number.isFinite(days) || days < 1 || days > 112) {
+          toast("Choisis une échéance entre demain et les 16 prochaines semaines.");
           return null;
         }
-
-        const weeksUntilTarget = Math.ceil(
-          (targetDate.getTime() - today.getTime()) / (7 * 86400000)
-        );
-
-        if (weeksUntilTarget < 2) {
-          toast("Prévois au moins deux semaines pour construire un programme progressif.");
-          return null;
-        }
-
-        if (weeksUntilTarget > 16) {
-          toast("Pour l'instant, choisis une échéance dans les 16 prochaines semaines.");
-          return null;
-        }
-
         profile.planWeeks = weeksUntilTarget;
       }
 
       profile.goal = profile.targetType;
     }
 
-    profile.planWeeks = clamp(profile.planWeeks, 2, 16);
+    profile.planWeeks = clamp(profile.planWeeks, 1, 16);
     profile.frequency = clamp(profile.frequency, 1, 7);
     profile.duration = clamp(profile.duration, 30, 210);
 
@@ -1287,97 +1198,31 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Animation puis appel au serveur IA
+  // Génération du programme structuré
   // ---------------------------------------------------------------------------
 
   function setLoading(active) {
     const overlay = document.getElementById("loading-overlay");
-    const message = document.getElementById("loading-message");
-
     overlay.classList.toggle("show", active);
-    overlay.setAttribute("aria-busy", active ? "true" : "false");
-
-    clearInterval(loadingTimer);
-
-    if (!active) {
-      return;
-    }
-
-    const messages = [
-      "Analyse de ton expérience et de tes disponibilités...",
-      "Organisation des sorties et des temps de récupération...",
-      "Construction de ton programme semaine par semaine...",
-      "Vérification de la progression et des durées..."
-    ];
-
-    let messageIndex = 0;
-    message.textContent = messages[messageIndex];
-
-    loadingTimer = setInterval(() => {
-      messageIndex = (messageIndex + 1) % messages.length;
-      message.textContent = messages[messageIndex];
-    }, 1150);
+    overlay.setAttribute("aria-busy", String(active));
+    document.getElementById("loading-message").textContent = "Préparation de tes séances et de ton calendrier…";
   }
 
-  async function generateProgram(profile) {
-    const loadingStartedAt = Date.now();
+  async function generateProgram(profile, destination="programme") {
+    if (!canCreateProgram() || savingPlan) return;
+    savingPlan = true;
     setLoading(true);
-    let usedAI = false;
-    let errorMessage = "";
-
     try {
-      const { gender, ...trainingProfile } = profile;
-      const requestProfile = {
-        ...trainingProfile,
-        trainingMetrics: state.premium ? getTrainingMetrics() : null,
-        recentFeelings: state.completed.slice(-6).reverse()
-          .map(activity => activity.feeling)
-          .filter(Boolean)
-      };
-      const response = await fetch("/api/generate-plan", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(requestProfile)
-      });
-
-      const responseData = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(responseData.error || `Erreur du serveur (${response.status}).`);
-      }
-
-      state.plan = addGoalDay(normaliseAiPlan(responseData.plan || responseData, profile), profile);
-      usedAI = true;
-    } catch (error) {
-      console.warn("Génération IA indisponible, utilisation du mode démo :", error);
-      errorMessage = error.message || "Le serveur IA n'est pas accessible.";
-      state.plan = addGoalDay(makeDemoPlan(profile), profile);
-    } finally {
-      const elapsed = Date.now() - loadingStartedAt;
-      const minimumVisibleTime = 1450;
-      const remaining = Math.max(0, minimumVisibleTime - elapsed);
-      if (remaining > 0) {
-        await new Promise(resolve => setTimeout(resolve, remaining));
-      }
+      if (!await syncAccountData()) throw new Error("Enregistre tes modifications en attente avant de créer un programme.");
+      acceptAccount(await api("/api/plan", "POST", {revision, profile}));
+      selectedProgramWeek = 1;
+      renderAll();
+      navigate(destination);
+      toast("Ton programme est prêt.");
+    } catch (error) { toast(error.message); }
+    finally {
+      savingPlan = false;
       setLoading(false);
-    }
-
-    state.profile = profile;
-    syncProgramGoal(profile);
-    selectedProgramWeek = 1;
-    save();
-    renderAll();
-    navigate("programme");
-
-    if (usedAI) {
-      toast("Ton programme personnalisé par l'IA est prêt.");
-    } else {
-      showModal(
-        "Programme de démonstration",
-        `Le programme a été construit localement. Pour utiliser l'IA, le site doit être publié avec la fonction cloud VéloPulse et une clé Gemini configurée côté serveur. Le site fonctionne sans Node.js ; en ouvrant simplement index.html, le générateur de démonstration reste disponible. Détail : ${errorMessage}`
-      );
     }
   }
 
@@ -1403,7 +1248,7 @@
     const currentSessionId = activity?.sessionId || session?.id || "";
     const allSessions = getAllSessions();
     const availableSessions = allSessions.filter(item =>
-      item.kind !== "recovery" && (!isDone(item) || item.id === currentSessionId)
+      item.kind === "ride" && (!isDone(item) || item.id === currentSessionId)
     );
 
     sessionSelect.innerHTML = '<option value="">Sortie libre, non liée au programme</option>' +
@@ -1411,7 +1256,11 @@
         const weekIndex = allSessions.filter(candidate => candidate.weekNumber === item.weekNumber && candidate.kind !== "recovery").findIndex(candidate => candidate.id === item.id) + 1;
         return `<option value="${escapeHtml(item.id)}">S${item.weekNumber || 1} · Sortie ${weekIndex || 1} · ${escapeHtml(item.title)}</option>`;
       }).join("");
+    if (currentSessionId && !availableSessions.some(item=>item.id===currentSessionId)) {
+      sessionSelect.add(new Option("Séance du programme archivé",currentSessionId));
+    }
     sessionSelect.value = currentSessionId;
+    document.getElementById("activity-discipline").value=activity?.discipline || state.profile.discipline;
 
     document.getElementById("activity-modal-title").textContent = activity
       ? "Modifier une sortie"
@@ -1428,6 +1277,12 @@
     document.getElementById("activity-hours").value = Math.floor(duration / 60);
     document.getElementById("activity-minutes").value = duration % 60;
     document.getElementById("activity-feeling").value = activity?.feeling || "confortable";
+    document.getElementById("activity-extra").open = Boolean(activity && [
+      activity.averageHeartRate, activity.averageCadence, activity.elevationGain, activity.averagePower, activity.calories
+    ].some(value => value != null));
+    document.getElementById("activity-terrain").value = activity?.terrain || (state.profile.ridingPlace==="indoor"?"indoor":"unknown");
+    document.getElementById("activity-conditions").value = activity?.conditions || "unknown";
+    document.querySelectorAll("[data-physio]").forEach(field => { field.hidden = !state.profile.allowPhysiology; });
     document.getElementById("activity-bpm").value = activity?.averageHeartRate ?? "";
     document.getElementById("activity-cadence").value = activity?.averageCadence ?? "";
     document.getElementById("activity-elevation").value = activity?.elevationGain ?? "";
@@ -1435,8 +1290,7 @@
     document.getElementById("activity-calories").value = activity?.calories ?? "";
     document.getElementById("activity-notes").value = activity?.notes || "";
     updateActivitySpeedPreview();
-    document.getElementById("activity-modal-backdrop").classList.add("show");
-    document.getElementById("activity-distance").focus();
+    openOverlay("activity-modal-backdrop", "activity-distance");
   }
 
   function updateActivitySpeedPreview() {
@@ -1447,69 +1301,28 @@
     const preview = document.getElementById("activity-speed-preview");
 
     if (!Number.isFinite(distance) || distance <= 0 || duration <= 0) {
-      preview.textContent = "Vitesse moyenne estimée : —";
+      preview.textContent = "Vitesse moyenne calculée sur le temps renseigné · —";
       return;
     }
 
-    preview.textContent = `Vitesse moyenne estimée : ${formatSpeed(distance / (duration / 60))}`;
+    preview.textContent = `Vitesse moyenne calculée sur le temps renseigné · ${formatSpeed(distance / (duration / 60))}`;
   }
 
   function hideActivityModal() {
-    document.getElementById("activity-modal-backdrop").classList.remove("show");
+    closeOverlay("activity-modal-backdrop");
     editingActivityId = null;
   }
 
-  function adjustNextSessionAfterFeedback(sessionId, feeling) {
-    if (!state.plan?.weeks) return "";
-    if (!['difficile', 'fatigue'].includes(feeling)) return "";
-
-    const sessions = state.plan.weeks.flatMap(week => week.sessions || []);
-    const currentIndex = sessionId
-      ? sessions.findIndex(item => item.id === sessionId)
-      : -1;
-    const candidates = currentIndex >= 0
-      ? sessions.slice(currentIndex + 1)
-      : sessions;
-    const nextSession = candidates.find(item =>
-      item.kind === "ride" && !isDone(item)
-    );
-    if (!nextSession) return "";
-
-    if (feeling === "fatigue") {
-      nextSession.kind = "recovery";
-      nextSession.title = "Récupération supplémentaire";
-      nextSession.short = "Une journée allégée après ton ressenti";
-      nextSession.duration = 0;
-      nextSession.intensity = "Repos";
-      nextSession.desc = "Ton ressenti indique que tu as besoin de récupérer. Remplace cette sortie par du repos. Reprends uniquement lorsque tu te sens bien.";
-      nextSession.goalNote = "Ajustement automatique à partir de ton retour. Si la fatigue persiste, demande conseil à un adulte ou à ton encadrant.";
-      nextSession.segments = [];
-      return "La prochaine sortie a été remplacée par une journée de récupération.";
-    }
-
-    const previousDuration = Number(nextSession.duration) || 0;
-    const reducedDuration = Math.max(20, Math.round(previousDuration * 0.85));
-    const ratio = reducedDuration / Math.max(1, previousDuration);
-    nextSession.duration = reducedDuration;
-    nextSession.intensity = "Facile";
-    nextSession.desc = `${nextSession.desc} Durée allégée après ton retour sur la sortie précédente.`;
-    nextSession.goalNote = "Séance adaptée : privilégie le confort et ne cherche pas à compenser.";
-    nextSession.segments = (nextSession.segments || []).map(segment => ({
-      ...segment,
-      minutes: Math.max(1, Math.round((Number(segment.minutes) || 0) * ratio))
-    }));
-    return `La durée de ta prochaine sortie a été allégée (${previousDuration} → ${reducedDuration} min).`;
-  }
-
-  function saveActivityFromForm(event) {
+  async function saveActivityFromForm(event) {
     event.preventDefault();
-    const distance = Number(document.getElementById("activity-distance").value);
+    const rawDistance = document.getElementById("activity-distance").value;
+    const distance = rawDistance === "" ? null : Number(rawDistance);
     const hours = Number(document.getElementById("activity-hours").value || 0);
     const minutes = Number(document.getElementById("activity-minutes").value || 0);
     const duration = hours * 60 + minutes;
     const dateValue = document.getElementById("activity-date").value;
 
-    if (!Number.isFinite(distance) || distance <= 0 || distance > 1000) {
+    if (distance !== null && (!Number.isFinite(distance) || distance <= 0 || distance > 1000)) {
       toast("Indique une distance valide en kilomètres.");
       return;
     }
@@ -1519,7 +1332,11 @@
       toast("Vérifie les heures et les minutes de ta sortie.");
       return;
     }
-    if (!dateValue || dateValue > formatDateForInput(new Date())) {
+    if (distance * 60 / duration > 120) {
+      toast("Vérifie la distance et le temps indiqués.");
+      return;
+    }
+    if (!dateValue || dateValue > parisDate()) {
       toast("Choisis une date valide qui n'est pas dans le futur.");
       return;
     }
@@ -1533,7 +1350,7 @@
     ];
     const optionalMetrics = {};
     for (const [inputId, property, minimum, maximum, label] of optionalFields) {
-      const rawValue = document.getElementById(inputId).value.trim();
+      const rawValue = document.getElementById(inputId).closest("[hidden]") ? "" : document.getElementById(inputId).value.trim();
       if (rawValue === "") {
         optionalMetrics[property] = null;
         continue;
@@ -1554,13 +1371,17 @@
     }
 
     const activity = {
-      id: editingActivityId || `activity-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: editingActivityId || `activity-${crypto.randomUUID()}`,
+      createdAt: state.completed.find(item => item.id === editingActivityId)?.createdAt || new Date().toISOString(),
+      discipline: document.getElementById("activity-discipline").value,
+      terrain: document.getElementById("activity-terrain").value,
+      conditions: document.getElementById("activity-conditions").value,
       sessionId,
       title: document.getElementById("activity-title").value.trim() || "Sortie vélo",
-      date: new Date(`${dateValue}T12:00:00`).toISOString(),
-      distance: Math.round(distance * 10) / 10,
+      date: new Date(`${dateValue}T12:00:00Z`).toISOString(),
+      distance: distance===null?null:Math.round(distance * 10) / 10,
       duration,
-      averageSpeed: Math.round((distance / (duration / 60)) * 10) / 10,
+      averageSpeed: distance===null?null:Math.round((distance / (duration / 60)) * 10) / 10,
       feeling,
       notes: document.getElementById("activity-notes").value.trim(),
       ...optionalMetrics
@@ -1571,13 +1392,11 @@
     if (isEditingExistingActivity) state.completed[existingIndex] = activity;
     else state.completed.push(activity);
 
-    const adjustment = isEditingExistingActivity
-      ? "Sortie modifiée. Ton historique a été actualisé."
-      : adjustNextSessionAfterFeedback(sessionId, feeling);
+    state.plan = refreshProgram(state.plan, state.completed, new Date(),state.schedule);
     save();
     hideActivityModal();
     renderAll();
-    toast(adjustment || "Sortie enregistrée. Tes statistiques sont à jour.");
+    if (await syncAccountData()) toast(isEditingExistingActivity ? "Sortie modifiée." : "Sortie enregistrée.");
   }
 
   // ---------------------------------------------------------------------------
@@ -1592,399 +1411,177 @@
 
   function setAuthMode(mode) {
     authMode = mode;
-    const isRegister = mode === "register";
-    document.getElementById("auth-title").textContent = isRegister ? "Crée ton compte" : "Content de te revoir.";
-    document.getElementById("auth-intro").textContent = isRegister
-      ? "Crée ton espace local avec ton adresse e-mail et un mot de passe. Tes données resteront sur ce navigateur."
-      : "Retrouve les programmes et les sorties enregistrés sur ce navigateur.";
-    document.getElementById("auth-submit").textContent = isRegister ? "Créer mon compte" : "Se connecter";
-    document.getElementById("auth-switch-label").textContent = isRegister ? "Tu as déjà un compte ?" : "Pas encore de compte ?";
-    document.getElementById("auth-switch-button").textContent = isRegister ? "Se connecter" : "Créer un compte";
-    document.getElementById("auth-password").autocomplete = isRegister ? "new-password" : "current-password";
-    document.getElementById("auth-error").textContent = "";
-    document.getElementById("auth-password").value = "";
-    document.getElementById("auth-password").minLength = isRegister ? 10 : 1;
+    const register = mode === "register";
+    const link = mode === "link" || mode === "reset";
+    const sites = authConfig.mode === "sites";
+    document.getElementById("auth-title").textContent = sites ? "Ton espace Rythélo privé" : register ? "Créer mon compte" : mode==="reset" ? "Retrouver mon mot de passe" : mode==="link" ? "Connexion par lien" : "Me connecter";
+    document.getElementById("auth-intro").textContent = sites ? "Cet aperçu utilise ton identité ChatGPT. Sur la version autonome, le compte Rythélo utilise ton e-mail et ton mot de passe." : register ? "Choisis un mot de passe, puis confirme ton adresse pour ouvrir ton carnet." : link ? "Un lien personnel permet de confirmer ton adresse." : "Retrouve ton programme, tes objectifs et tes sorties.";
+    const pass=document.getElementById("auth-password");
+    pass.disabled=sites || link;
+    pass.value="";
+    pass.minLength=12;
+    pass.autocomplete=register?"new-password":"current-password";
+    document.getElementById("auth-password-field").hidden=sites || link;
+    document.getElementById("password-hint").hidden=!register;
+    document.getElementById("auth-recovery").hidden=sites || register || link;
+    document.querySelector(".auth-switch").hidden=sites;
+    document.getElementById("auth-submit").textContent=register?"Créer mon compte":link?"Recevoir le lien":"Me connecter";
+    document.getElementById("auth-submit").disabled=!authConfig.ready && mode!=="login";
+    document.getElementById("auth-switch-label").textContent = register || link ? "Tu as déjà un compte ?" : "Pas encore de compte ?";
+    document.getElementById("auth-switch-button").textContent = register || link ? "Se connecter" : "Créer un compte";
+    document.getElementById("auth-error").dataset.state = "error";
+    document.getElementById("auth-error").textContent = !authConfig.ready ? "La connexion par e-mail est momentanément indisponible." : "";
+    document.getElementById("auth-form").hidden = sites;
+    document.getElementById("sites-sign-in").hidden = !sites;
+    document.getElementById("local-auth-link").hidden = true;
     showAuthPanel("account");
   }
 
   function showApp() {
     document.getElementById("auth-screen").classList.remove("visible");
+    document.querySelector(".app-shell").hidden = false;
     document.body.classList.add("app-ready");
+    if (location.pathname !== "/mon-espace") history.replaceState(null, "", "/mon-espace" + location.hash);
+    const requested = location.hash.slice(1);
+    navigate(Object.hasOwn(PAGE_NAMES, requested) ? requested : "dashboard");
     renderAll();
-    save();
   }
 
-  async function loadAccountState(user, savedData) {
-    currentUser = user;
-    state = normaliseStoredState(savedData);
-    queueDataFileWrite();
-    if (state.plan) migrateOldPlan();
-    if (!state.profile.name || !state.profile.onboardingComplete) {
-      document.getElementById("onboarding-name").value = state.profile.name || "";
-      document.getElementById("onboarding-gender").value = state.profile.gender || "";
-      document.getElementById("onboarding-discipline").value = state.profile.discipline || "route";
-      document.getElementById("onboarding-level").value = state.profile.level || "occasionnel";
-      document.getElementById("onboarding-frequency").value = String(state.profile.frequency || 3);
-      document.getElementById("onboarding-duration").value = String(state.profile.duration || 60);
-      document.getElementById("onboarding-availability").value = state.profile.availability || "flex";
-      document.getElementById("onboarding-goal").value = state.profile.generalGoal || "endurance";
-      document.getElementById("auth-screen").classList.add("visible");
-      document.body.classList.remove("app-ready");
-      showAuthPanel("onboarding");
-      return;
-    }
-    showApp();
-  }
-
-  function readLocalUsers() {
+  function findLegacyState(email) {
     try {
       const users = JSON.parse(localStorage.getItem(USERS_KEY) || "{}");
-      return users && typeof users === "object" && !Array.isArray(users) ? users : {};
-    } catch {
-      return {};
-    }
-  }
-
-  // Le fichier JSON regroupe tous les comptes de ce navigateur, sans les mots de passe
-  // ni leurs empreintes cryptographiques. Les données restent aussi dans localStorage.
-  function buildAllAccountsDataFile() {
-    const users = Object.values(readLocalUsers());
-    const accounts = users.map(user => {
-      let accountState = null;
-      if (currentUser && currentUser.id === user.id) {
-        accountState = state;
-      } else {
-        try {
-          const stored = localStorage.getItem(localUserDataKey(user.id));
-          accountState = stored ? JSON.parse(stored) : structuredClone(DEFAULTS);
-        } catch {
-          accountState = structuredClone(DEFAULTS);
-        }
-      }
-      return {
-        id: user.id,
-        email: user.email,
-        data: normaliseStoredState(accountState)
-      };
-    });
-    return {
-      app: "VéloPulse",
-      formatVersion: 1,
-      updatedAt: new Date().toISOString(),
-      information: "Sauvegarde locale des profils et activités. Les mots de passe et empreintes de mots de passe ne sont pas inclus.",
-      accounts
-    };
-  }
-
-  function updateDataFileStatus(message, status = "warning") {
-    document.querySelectorAll("[data-data-file-status]").forEach(element => {
-      element.textContent = message;
-      element.dataset.state = status;
-    });
-  }
-
-  function openDataFileDatabase() {
-    return new Promise((resolve, reject) => {
-      if (!window.indexedDB) { reject(new Error("Le stockage des autorisations n'est pas disponible.")); return; }
-      const request = indexedDB.open(DATA_FILE_DB, 1);
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains("handles")) request.result.createObjectStore("handles");
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error || new Error("Impossible d'ouvrir le stockage local."));
-    });
-  }
-
-  async function storeDataFileHandle(handle) {
-    const db = await openDataFileDatabase();
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction("handles", "readwrite");
-      transaction.objectStore("handles").put(handle, "main-data-file");
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-    db.close();
-  }
-
-  async function restoreDataFileHandle() {
-    try {
-      const db = await openDataFileDatabase();
-      const handle = await new Promise((resolve, reject) => {
-        const request = db.transaction("handles", "readonly").objectStore("handles").get("main-data-file");
-        request.onsuccess = () => resolve(request.result || null);
-        request.onerror = () => reject(request.error);
-      });
-      db.close();
-      if (!handle) return;
-      dataFileHandle = handle;
-      const permission = await handle.queryPermission({ mode: "readwrite" });
-      if (permission === "granted") {
-        updateDataFileStatus(`Fichier relié : ${handle.name}. Mise à jour automatique activée.`, "connected");
-        queueDataFileWrite();
-      } else {
-        updateDataFileStatus(`Fichier mémorisé : ${handle.name}. Clique sur « Choisir / reconnecter » pour autoriser à nouveau son accès.`, "warning");
-      }
-    } catch (error) {
-      console.warn("Restauration du fichier de données impossible :", error);
-    }
-  }
-
-  async function writeDataFileNow() {
-    if (!dataFileHandle) return false;
-    const permission = await dataFileHandle.queryPermission({ mode: "readwrite" });
-    if (permission !== "granted") {
-      updateDataFileStatus(`Autorisation nécessaire pour ${dataFileHandle.name}. Clique sur « Choisir / reconnecter le fichier ».`, "warning");
-      return false;
-    }
-    const writable = await dataFileHandle.createWritable();
-    await writable.write(JSON.stringify(buildAllAccountsDataFile(), null, 2));
-    await writable.close();
-    updateDataFileStatus(`Fichier relié : ${dataFileHandle.name}. Dernière mise à jour : ${new Date().toLocaleTimeString("fr-FR")}.`, "connected");
-    return true;
-  }
-
-  function queueDataFileWrite() {
-    if (!dataFileHandle) return;
-    clearTimeout(dataFileWriteTimer);
-    dataFileWriteTimer = setTimeout(() => {
-      dataFileWriteQueue = dataFileWriteQueue
-        .then(() => writeDataFileNow())
-        .catch(error => {
-          console.error("Écriture du fichier de données impossible :", error);
-          updateDataFileStatus("La mise à jour du fichier a échoué. Reconnecte-le depuis ton profil.", "warning");
-        });
-    }, 350);
-  }
-
-  async function connectDataFile() {
-    if (dataFileHandle) {
-      try {
-        let permission = await dataFileHandle.queryPermission({ mode: "readwrite" });
-        if (permission !== "granted") permission = await dataFileHandle.requestPermission({ mode: "readwrite" });
-        if (permission === "granted") {
-          await writeDataFileNow();
-          toast("Fichier de données reconnecté.");
-          return;
-        }
-      } catch (error) {
-        console.warn("Réautorisation du fichier impossible :", error);
-      }
-    }
-
-    if (typeof window.showSaveFilePicker !== "function") {
-      updateDataFileStatus("Ton navigateur ne permet pas la mise à jour directe d'un fichier. Utilise « Télécharger une copie » après tes modifications.", "warning");
-      downloadAllAccountsData();
-      return;
-    }
-
-    try {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: "velopulse-donnees.json",
-        types: [{ description: "Fichier de données VéloPulse", accept: { "application/json": [".json"] } }]
-      });
-      dataFileHandle = handle;
-      await storeDataFileHandle(handle);
-      await writeDataFileNow();
-      toast("Fichier de données connecté.");
-    } catch (error) {
-      if (error.name !== "AbortError") {
-        console.error("Connexion du fichier impossible :", error);
-        updateDataFileStatus("Impossible de relier ce fichier. Tu peux toujours télécharger une copie JSON.", "warning");
-      }
-    }
-  }
-
-  function downloadAllAccountsData() {
-    const payload = buildAllAccountsDataFile();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `velopulse-comptes-${formatDateForInput(new Date())}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast("Fichier JSON téléchargé.");
-  }
-
-  document.addEventListener("click", event => {
-    const connectButton = event.target.closest("[data-connect-data-file]");
-    if (connectButton) { connectDataFile(); return; }
-    const downloadButton = event.target.closest("[data-download-all-data]");
-    if (downloadButton) { downloadAllAccountsData(); return; }
-  });
-
-  function toBase64(bytes) {
-    let binary = "";
-    bytes.forEach(byte => { binary += String.fromCharCode(byte); });
-    return btoa(binary);
-  }
-
-  function fromBase64(value) {
-    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
-  }
-
-  async function hashLocalPassword(password, saltBase64) {
-    if (!window.crypto?.subtle) {
-      throw new Error("Le navigateur ne permet pas le stockage local sécurisé. Ouvre le site avec un navigateur récent.");
-    }
-    const salt = saltBase64 ? fromBase64(saltBase64) : window.crypto.getRandomValues(new Uint8Array(16));
-    const material = await window.crypto.subtle.importKey(
-      "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
-    );
-    const bits = await window.crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt, iterations: 180000, hash: "SHA-256" },
-      material,
-      256
-    );
-    return { salt: toBase64(salt), hash: toBase64(new Uint8Array(bits)) };
-  }
-
-  function localUserDataKey(userId) {
-    return `${STORAGE_KEY}_${userId}`;
-  }
-
-  async function createLocalAccount(email, password) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const users = readLocalUsers();
-    if (users[normalizedEmail]) throw new Error("Un compte local existe déjà avec cette adresse e-mail. Connecte-toi.");
-    if (password.length < 10) throw new Error("Choisis un mot de passe d'au moins 10 caractères.");
-    const credentials = await hashLocalPassword(password);
-    const user = { id: `local-${window.crypto.randomUUID()}`, email: normalizedEmail, ...credentials };
-    users[normalizedEmail] = user;
-    localStorage.setItem(USERS_KEY, JSON.stringify(users));
-    localStorage.setItem(SESSION_KEY, user.id);
-    return { id: user.id, email: user.email };
-  }
-
-  async function loginLocalAccount(email, password) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const users = readLocalUsers();
-    const storedUser = users[normalizedEmail];
-    if (!storedUser) throw new Error("Aucun compte local trouvé avec cette adresse e-mail sur ce navigateur.");
-    const credentials = await hashLocalPassword(password, storedUser.salt);
-    if (credentials.hash !== storedUser.hash) throw new Error("Mot de passe incorrect.");
-    localStorage.setItem(SESSION_KEY, storedUser.id);
-    return { id: storedUser.id, email: storedUser.email };
+      const user = users[email.toLowerCase()];
+      if (user?.email?.toLowerCase() !== email.toLowerCase() || !user.id) return null;
+      const legacy = JSON.parse(localStorage.getItem(STORAGE_KEY + "_" + user.id));
+      return legacy && typeof legacy.profile === "object" && Array.isArray(legacy.completed) ? legacy : null;
+    } catch { return null; }
   }
 
   async function initialiseAccount() {
-    const sessionId = localStorage.getItem(SESSION_KEY);
-    const users = readLocalUsers();
-    const storedUser = Object.values(users).find(user => user.id === sessionId);
-    if (storedUser) {
-      const savedData = localStorage.getItem(localUserDataKey(storedUser.id));
-      await loadAccountState(
-        { id: storedUser.id, email: storedUser.email },
-        savedData ? JSON.parse(savedData) : null
-      );
-      return;
+    try {
+      authConfig = await api("/api/config");
+      setAuthMode(location.pathname === "/inscription" ? "register" : "login");
+      const result = await api("/api/account");
+      acceptAccount(result);
+      importCandidate = findLegacyState(currentUser.email);
+      const week = state.plan?.weeks?.find(item => item.endDate >= parisDate());
+      selectedProgramWeek = week?.weekNumber || 1;
+      if (state.profile.onboardingComplete) {
+        showApp();
+        const payment = new URLSearchParams(location.search).get("paiement");
+        const strava=new URLSearchParams(location.search).get("strava");
+        if(strava) toast(strava==="connected"?"Strava est connecté.":strava==="refused"?"Autorisation Strava refusée.":"Connexion Strava impossible. Réessaie depuis ton profil.");
+        if (payment === "retour") {
+          toast(state.premium ? "Ton abonnement est actif." : "Vérification de ton abonnement par Stripe en cours.");
+          if (!state.premium) {
+            for (let attempt = 0; attempt < 5; attempt += 1) {
+              await new Promise(resolve => setTimeout(resolve, 1800));
+              const verified = await api("/api/account");
+              if (verified.data.premium && savedCount === editCount) {
+                acceptAccount(verified);
+                renderAll();
+                toast("Ton abonnement est actif.");
+                break;
+              }
+            }
+          }
+        }
+        if (payment === "annule") toast("La session Stripe a été fermée.");
+        return;
+      }
+      showAuthPanel("onboarding");
+      if (importCandidate) document.getElementById("onboarding-import").hidden = false;
+    } catch (error) {
+      setAuthMode(location.pathname === "/inscription" ? "register" : "login");
+      if (error.status !== 401) document.getElementById("auth-error").textContent = error.message;
     }
-    setAuthMode("register");
-    document.getElementById("auth-screen").classList.add("visible");
   }
 
   document.getElementById("auth-switch-button").addEventListener("click", () => {
-    setAuthMode(authMode === "register" ? "login" : "register");
+    const mode = authMode === "login" ? "register" : "login";
+    history.replaceState(null, "", mode === "register" ? "/inscription" : "/connexion");
+    setAuthMode(mode);
   });
 
   document.getElementById("auth-form").addEventListener("submit", async event => {
     event.preventDefault();
     const email = document.getElementById("auth-email").value.trim();
-    const password = document.getElementById("auth-password").value;
-    const errorElement = document.getElementById("auth-error");
-    const submitButton = document.getElementById("auth-submit");
-    errorElement.textContent = "";
-    submitButton.disabled = true;
-    submitButton.textContent = authMode === "register" ? "Création du compte…" : "Connexion…";
-
+    const status = document.getElementById("auth-error");
+    const submit = document.getElementById("auth-submit");
+    const localLink = document.getElementById("local-auth-link");
+    status.textContent = "";
+    localLink.hidden = true;
+    submit.disabled = true;
     try {
-      const user = authMode === "register"
-        ? await createLocalAccount(email, password)
-        : await loginLocalAccount(email, password);
-      const savedData = localStorage.getItem(localUserDataKey(user.id));
-      await loadAccountState(user, savedData ? JSON.parse(savedData) : null);
+      const password=document.getElementById("auth-password").value;
+      if (authMode==="login") {
+        await api("/api/auth/password","POST",{email,password});
+        document.getElementById("auth-password").value="";
+        await initialiseAccount();
+        return;
+      }
+      const result = await api("/api/auth/link", "POST", {email,password:authMode==="register"?password:undefined,purpose:authMode});
+      document.getElementById("auth-password").value="";
+      status.dataset.state = "success";
+      status.textContent = result.localLink ? "Lien de connexion créé pour cet essai local." : "Vérifie ta boîte mail. Le lien est valable 15 minutes.";
+      if (result.localLink) {
+        const url = new URL(result.localLink);
+        if (url.origin !== location.origin) throw new Error("Le lien de test ne correspond pas à ce site.");
+        localLink.href = url.href;
+        localLink.hidden = false;
+      }
     } catch (error) {
-      errorElement.textContent = error.message || "Impossible d'ouvrir ce compte local.";
-    } finally {
-      submitButton.disabled = false;
-      submitButton.textContent = authMode === "register" ? "Créer mon compte" : "Se connecter";
-    }
+      status.dataset.state = "error";
+      status.textContent = error.message;
+    } finally { submit.disabled = false; }
   });
 
-  document.getElementById("onboarding-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    const name = document.getElementById("onboarding-name").value.trim();
-    if (!name) {
-      document.getElementById("onboarding-error").textContent = "Ajoute ton prénom ou ton pseudo pour continuer.";
+  installOnboarding(async (profile,create)=>{
+    state.profile={...state.profile,...profile};
+    save();
+    if (!await syncAccountData()) throw new Error("Le profil n’a pas pu être enregistré. Réessaie.");
+    showApp();
+    if (create) await generateProgram(state.profile,"dashboard");
+    else navigate("dashboard");
+  });
+
+  document.getElementById("logout-button").addEventListener("click", async () => {
+    if (!await syncAccountData()) {
+      toast("Enregistre d’abord tes modifications en attente.");
       return;
     }
-    state.profile = {
-      ...state.profile,
-      name,
-      gender: document.getElementById("onboarding-gender").value,
-      discipline: document.getElementById("onboarding-discipline").value,
-      level: document.getElementById("onboarding-level").value,
-      frequency: Number(document.getElementById("onboarding-frequency").value),
-      duration: Number(document.getElementById("onboarding-duration").value),
-      availability: document.getElementById("onboarding-availability").value,
-      generalGoal: document.getElementById("onboarding-goal").value,
-      goal: document.getElementById("onboarding-goal").value,
-      onboardingComplete: true
-    };
-    save();
-    await syncAccountData();
-    document.getElementById("quickstart-title").textContent = `Bienvenue ${name} !`;
-    showAuthPanel("quickstart");
-  });
-
-  document.querySelectorAll("[data-start]").forEach(button => {
-    button.addEventListener("click", () => {
-      const action = button.dataset.start;
-      document.getElementById("auth-screen").classList.remove("visible");
-      document.body.classList.add("app-ready");
-      renderAll();
-      if (action === "goal") {
-        navigate("dashboard");
-        openGoalModal();
-      } else if (action === "plan") {
-        navigate("builder");
-      } else {
-        navigate("dashboard");
-      }
-      save();
-    });
-  });
-
-  document.getElementById("logout-button").addEventListener("click", () => {
-    localStorage.removeItem(SESSION_KEY);
-    currentUser = null;
-    state = structuredClone(DEFAULTS);
-    document.body.classList.remove("app-ready");
-    document.getElementById("auth-screen").classList.add("visible");
-    document.getElementById("auth-email").value = "";
-    setAuthMode("login");
+    if (authConfig.mode === "sites") {
+      try { await api("/api/auth/logout","POST"); location.assign("/signout-with-chatgpt?return_to=%2F"); } catch (e) { toast(e.message); }
+      return;
+    }
+    try { await api("/api/auth/logout", "POST"); location.assign("/"); }
+    catch (error) { toast(error.message); }
   });
 
   document.addEventListener("click", event => {
+    const workoutButton = event.target.closest("[data-open-session]");
+    if (workoutButton) {
+      const session = getAllSessions().find(item => item.id === workoutButton.dataset.openSession);
+      if (session) {
+        selectedProgramWeek = Number(session.weekNumber) || 1;
+        focusedSessionId = session.id;
+        navigate("programme");
+        document.querySelector("#programme-list .session-card[open]")?.scrollIntoView?.({block: "nearest"});
+      }
+      return;
+    }
+    const premiumTool = event.target.closest("[data-premium-open]");
+    if (premiumTool && state.premium) {
+      navigate("premium");
+      premiumWorkspace.open(premiumTool.dataset.premiumOpen, premiumTool.dataset.sessionId);
+      document.querySelector(".premium-tabs [aria-selected=true]")?.focus();
+      return;
+    }
     const pageButton = event.target.closest("[data-page]");
 
     if (pageButton) {
+      pageButton.closest(".programme-options")?.removeAttribute("open");
       navigate(pageButton.dataset.page);
-      return;
-    }
-
-    const detailButton = event.target.closest("[data-detail]");
-
-    if (detailButton) {
-      const detail = document.getElementById(`detail-${detailButton.dataset.detail}`);
-
-      if (!detail) return;
-
-      detail.classList.toggle("open");
-      detailButton.textContent = detail.classList.contains("open")
-        ? "Masquer les détails ↑"
-        : "Détails ↓";
       return;
     }
 
@@ -1996,10 +1593,10 @@
 
     const deleteGoalButton = event.target.closest("[data-delete-goal]");
     if (deleteGoalButton) {
-      state.goals = state.goals.filter(item => item.id !== deleteGoalButton.dataset.deleteGoal);
-      save();
-      renderGoals();
-      toast("Objectif retiré.");
+      showModal("Supprimer cet objectif ?", "Son suivi sera retiré de ton carnet. Les sorties associées restent dans l’historique.", "Supprimer", async ()=>{
+        state.goals=state.goals.filter(item=>item.id!==deleteGoalButton.dataset.deleteGoal);
+        save(); renderGoals(); if(await syncAccountData()) toast("Objectif supprimé.");
+      });
       return;
     }
 
@@ -2009,12 +1606,15 @@
       return;
     }
 
-    const stravaInfoButton = event.target.closest("[data-strava-info]");
-    if (stravaInfoButton) {
-      showModal(
-        "Connexion Strava : à préparer",
-        "La connexion directe nécessite une application Strava enregistrée et le respect de ses conditions. La politique API Strava publiée en 2026 interdit notamment d'envoyer les données issues de son API dans le contexte d'une IA pour les analyser. Pour l'instant, ouvre ta sortie dans Strava puis recopie toi-même la distance et le temps dans Ajouter une sortie : VéloPulse calculera la vitesse moyenne et enregistrera ton ressenti, sans synchronisation automatique."
-      );
+    const deleteActivityButton = event.target.closest("[data-delete-activity]");
+    if (deleteActivityButton) {
+      showModal("Supprimer cette sortie ?", "Tes statistiques et l’ajustement du programme seront recalculés.", "Supprimer", async () => {
+        state.completed = state.completed.filter(item => item.id !== deleteActivityButton.dataset.deleteActivity);
+        state.plan = refreshProgram(state.plan, state.completed, new Date(),state.schedule);
+        save();
+        renderAll();
+        if (await syncAccountData()) toast("Sortie supprimée.");
+      });
       return;
     }
 
@@ -2061,6 +1661,10 @@
 
   document.getElementById("builder-form").addEventListener("submit", async event => {
     event.preventDefault();
+    if (!canCreateProgram()) {
+      showProgramCreationPaywall();
+      return;
+    }
 
     const profile = collectProfile();
 
@@ -2068,7 +1672,10 @@
       return;
     }
 
-    await generateProgram(profile);
+    if (state.plan) {
+      const old=state.plan;
+      showModal("Remplacer le programme actif ?", "Le cycle « "+old.title+" » sera archivé avec ses séances. Le nouveau prévoit "+Math.min(4,profile.frequency)+" sortie(s) par semaine, jusqu’à "+profile.duration+" min, pour "+getObjectiveTitle(profile)+".","Archiver et créer",()=>generateProgram(profile));
+    } else await generateProgram(profile);
   });
 
   document.querySelectorAll('input[name="goal-mode"]').forEach(input => {
@@ -2079,12 +1686,21 @@
     input.addEventListener("change", syncTimelineMode);
   });
 
+  document.getElementById("target-type").addEventListener("change", syncTargetType);
+
+  document.getElementById("readiness-quick").addEventListener("click", () => {
+    document.getElementById("programme-coach").scrollIntoView({block: "start"});
+    const edit = document.getElementById("revise-target");
+    if (!edit.hidden) edit.focus({preventScroll: true});
+  });
+
   document.getElementById("programme-week-select").addEventListener("change", event => {
     selectedProgramWeek = Number(event.target.value);
     renderProgramme();
   });
 
-  document.getElementById("profile-form").addEventListener("submit", event => {
+  let confirmedPhysiologyRemoval=false;
+  document.getElementById("profile-form").addEventListener("submit", async event => {
     event.preventDefault();
 
     const name = document.getElementById("first-name").value.trim();
@@ -2092,8 +1708,22 @@
       toast("Renseigne ton prénom ou ton pseudo.");
       return;
     }
+    if (!confirmedPhysiologyRemoval && state.profile.allowPhysiology && !document.getElementById("profile-physio").checked && state.completed.some(a=>a.averageHeartRate!=null || a.calories!=null)) {
+      showModal("Retirer les mesures physiologiques ?", "Les fréquences cardiaques et les calories déjà enregistrées seront retirées de tes sorties.", "Retirer les mesures", ()=>{
+        confirmedPhysiologyRemoval=true;
+        document.getElementById("profile-form").requestSubmit();
+      });
+      return;
+    }
+    confirmedPhysiologyRemoval=false;
+    state.profile.ridingPlace=document.getElementById("profile-place").value;
+    state.profile.referenceMinutes=Number(document.getElementById("profile-reference").value) || null;
+    state.profile.referenceSpeed=Number(document.getElementById("profile-speed").value) || null;
     state.profile.name = name;
-    state.profile.gender = document.getElementById("profile-gender").value;
+    state.profile.allowPhysiology = document.getElementById("profile-physio").checked;
+    if (!state.profile.allowPhysiology) {
+      state.completed = state.completed.map(item => ({...item, averageHeartRate: null, calories: null}));
+    }
     state.profile.discipline = document.getElementById("profile-discipline").value;
     state.profile.level = document.getElementById("profile-level").value;
     state.profile.generalGoal = document.getElementById("profile-goal").value;
@@ -2105,38 +1735,70 @@
 
     save();
     renderAll();
-    toast("Ton profil a été mis à jour.");
+    if (await syncAccountData()) toast("Ton profil a été mis à jour.");
   });
 
-  document.getElementById("activate-premium").addEventListener("click", () => {
-    if (state.premium) {
-      showModal(
-        "Premium déjà activé",
-        "Tu utilises actuellement l'aperçu Premium sur cet appareil. Aucun paiement ni abonnement réel n'est associé à cette activation."
-      );
-      return;
-    }
+  async function openBilling(action) {
+    try {
+      const result = await api("/api/billing/" + action, "POST");
+      location.assign(result.url);
+    } catch (error) { toast(error.message); }
+  }
 
-    showModal(
-      "Activer l'aperçu Premium ?",
-      "Cette action débloque les fonctions Premium dans cette démonstration uniquement. Aucun paiement ne sera effectué et aucune donnée bancaire ne sera demandée.",
-      "Activer",
-      () => {
-        state.premium = true;
-        save();
-        renderAll();
-        toast("Aperçu Premium activé !");
-      }
-    );
+  document.getElementById("activate-premium").addEventListener("click", () => openBilling("checkout"));
+  document.getElementById("manage-billing").addEventListener("click", () => openBilling("portal"));
+  const targetDialog = document.getElementById("target-dialog");
+  document.getElementById("revise-target").addEventListener("click", () => {
+    const target = state.plan?.target;
+    if (!target) return;
+    const limits = {
+      distance: ["Distance visée en km", 1, 500, 0.1],
+      event: ["Distance de l’événement en km", 1, 500, 0.1],
+      duration: ["Durée visée en minutes", 15, 600, 1],
+      regularity: ["Nombre de sorties par semaine", 1, 7, 1]
+    };
+    const [label, min, max, step] = limits[target.type];
+    document.getElementById("new-target-label").textContent = label;
+    Object.assign(document.getElementById("new-target"), {min, max, step, value: target.value ?? ""});
+    document.getElementById("target-error").textContent = "";
+    targetDialog.showModal();
+  });
+  document.getElementById("target-cancel").addEventListener("click", () => targetDialog.close());
+  document.getElementById("target-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      if (!await syncAccountData()) throw new Error("Enregistre tes modifications en attente.");
+      const value = Number(document.getElementById("new-target").value);
+      acceptAccount(await api("/api/plan", "PATCH", {revision, value}));
+      targetDialog.close();
+      renderAll();
+      toast("Cap ajusté.");
+    } catch (error) { document.getElementById("target-error").textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+  document.getElementById("coach-button").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    const advice = document.getElementById("coach-advice");
+    button.disabled = true;
+    advice.hidden = false;
+    advice.textContent = "Lecture du programme…";
+    try {
+      if (!await syncAccountData()) throw new Error("Enregistre tes modifications avant de demander un conseil.");
+      const result = await api("/api/coach", "POST");
+      advice.textContent = (result.source === "gemini" ? "Gemini a sélectionné ce conseil. " : "Conseil Rythélo. ") + result.advice;
+    } catch (error) { advice.textContent = error.message; }
+    finally { button.disabled = false; }
   });
 
   document.getElementById("modal-close").addEventListener("click", () => {
-    document.getElementById("modal-backdrop").classList.remove("show");
+    closeOverlay("modal-backdrop");
     modalAction = null;
   });
 
   document.getElementById("modal-confirm").addEventListener("click", () => {
-    document.getElementById("modal-backdrop").classList.remove("show");
+    closeOverlay("modal-backdrop");
     const action = modalAction;
     modalAction = null;
 
@@ -2147,22 +1809,15 @@
 
   document.getElementById("modal-backdrop").addEventListener("click", event => {
     if (event.target.id === "modal-backdrop") {
-      document.getElementById("modal-backdrop").classList.remove("show");
+      closeOverlay("modal-backdrop");
       modalAction = null;
     }
   });
 
-  document.getElementById("premium-hero-button").addEventListener("click", () => {
-    document.querySelector(".pricing-card").scrollIntoView({
-      behavior: "smooth",
-      block: "center"
-    });
-  });
-
   document.getElementById("help-button").addEventListener("click", () => {
     showModal(
-      "Bienvenue sur VéloPulse",
-      "Crée un programme depuis l'onglet Créer : les sorties sont à placer librement, sans jour imposé. Valide une séance ou ajoute une sortie depuis l'accueil ou le menu Activités. Tu peux renseigner la distance, le temps, le ressenti et des mesures facultatives. Les activités détaillées sont regroupées dans leur propre espace. Les données restent enregistrées dans ce navigateur. Elles ne sont pas synchronisées en ligne."
+      "Bienvenue sur Rythélo",
+      "Ouvre Mon programme pour préparer ton cycle. Dans Calendrier, place tes séances aux jours qui te conviennent. Après avoir roulé, ajoute ta sortie puis choisis la séance correspondante. Le profil indique où ton carnet est sauvegardé."
     );
   });
 
@@ -2174,13 +1829,13 @@
     if (!state.premium) {
       showModal(
         "Export Premium",
-        "L'export du programme est inclus dans Premium. Tu peux continuer à consulter et suivre ton programme avec l'offre gratuite. Active l'aperçu Premium depuis la page dédiée pour tester cette fonction."
+        "L'export du programme est inclus dans Premium. Tu peux continuer à consulter et suivre ton programme avec l'offre gratuite. Retrouve les détails de l’offre sur la page Premium."
       );
       return;
     }
 
     const lines = [
-      "VÉLOPULSE — MON PROGRAMME",
+      "RYTHÉLO — MON PROGRAMME",
       `Objectif : ${getObjectiveTitle()}`,
       state.plan.summary,
       ""
@@ -2209,7 +1864,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "velopulse-mon-programme.txt";
+    link.download = "rythelo-mon-programme.txt";
     link.click();
     URL.revokeObjectURL(url);
     toast("Programme exporté.");
@@ -2219,7 +1874,7 @@
     if (!state.premium) {
       showModal(
         "Fonctionnalité Premium",
-        "L'export CSV de l'historique est inclus dans Premium. Tes sorties restent accessibles dans l'offre gratuite sur cet appareil. Active l'aperçu Premium depuis la page dédiée pour tester cette fonctionnalité."
+        "L'export CSV de l'historique est inclus dans Premium. Tu peux récupérer tes données depuis la sauvegarde de ton profil."
       );
       return;
     }
@@ -2242,7 +1897,10 @@
     ];
 
     const csv = "\uFEFF" + rows.map(row =>
-      row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(";")
+      row.map(value => {
+        const cell = String(value);
+        return `"${(/^[=+@\-\t\r]/.test(cell) ? "'" + cell : cell).replaceAll('"', '""')}"`;
+      }).join(";")
     ).join("\n");
 
     const blob = new Blob([csv], {
@@ -2251,7 +1909,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "velopulse-historique.csv";
+    link.download = "rythelo-historique.csv";
     link.click();
     URL.revokeObjectURL(url);
     toast("Historique exporté.");
@@ -2259,16 +1917,16 @@
 
   document.getElementById("backup-export").addEventListener("click", () => {
     const payload = {
-      app: "VéloPulse",
-      version: 7,
+      app: "Rythélo",
+      version: 16,
       exportedAt: new Date().toISOString(),
-      data: state
+      data: {profile: state.profile, plan: state.plan, planArchives: state.planArchives, completed: state.completed, goals: state.goals, schedule: state.schedule}
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `velopulse-sauvegarde-${formatDateForInput(new Date())}.json`;
+    link.download = `rythelo-sauvegarde-${formatDateForInput(new Date())}.json`;
     link.click();
     URL.revokeObjectURL(url);
     toast("Sauvegarde téléchargée.");
@@ -2278,48 +1936,58 @@
     document.getElementById("backup-import-file").click();
   });
 
+  async function restoreBackup(importedState) {
+    if (!await syncAccountData()) return;
+    let candidate = normaliseStoredState(importedState);
+    if (!Object.hasOwn(importedState, "schedule")) delete candidate.schedule;
+    candidate.profile = {...candidate.profile, allowPhysiology: Boolean(state.profile.allowPhysiology)};
+    candidate.profile.onboardingComplete = Boolean(candidate.profile.name);
+    try {
+      acceptAccount(await api("/api/account?restaurer=1", "PUT", {revision, data: candidate}));
+      importCandidate = null;
+      document.getElementById("onboarding-import").hidden = true;
+      if (state.profile.onboardingComplete) showApp();
+      toast("Sauvegarde restaurée.");
+    } catch (error) {
+      if (error.status === 409) setSyncError(error);
+      toast(error.message);
+    }
+  }
+
+  function confirmRestore(candidate) {
+    if (!candidate || !candidate.profile || !Array.isArray(candidate.completed)) {
+      showModal("Import impossible", "Le fichier ne ressemble pas à une sauvegarde de ton espace Rythélo.");
+      return;
+    }
+    showModal("Restaurer cette sauvegarde ?", "Le profil, les programmes, les objectifs et les sorties de ce compte seront remplacés par le contenu du fichier. Tu peux d’abord télécharger une copie actuelle depuis le profil.",
+    "Restaurer", () => restoreBackup(candidate));
+  }
+
+  document.getElementById("legacy-import").addEventListener("click", () => confirmRestore(importCandidate));
+  document.getElementById("onboarding-import").addEventListener("click", () => confirmRestore(importCandidate));
   document.getElementById("backup-import-file").addEventListener("change", async event => {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
+      if (file.size > 12_000_000) throw new Error("Cette sauvegarde dépasse 12 Mo.");
       const payload = JSON.parse(await file.text());
-      const importedState = payload?.data || payload;
-      if (!importedState || typeof importedState !== "object" || !importedState.profile || !Array.isArray(importedState.completed)) {
-        throw new Error("Ce fichier ne ressemble pas à une sauvegarde VéloPulse valide.");
-      }
-      showModal(
-        "Restaurer cette sauvegarde ?",
-        "Le profil, le programme, les objectifs et l'historique actuels de ce compte seront remplacés par ceux du fichier sélectionné.",
-        "Restaurer",
-        () => {
-          state = normaliseStoredState(importedState);
-          save();
-          renderAll();
-          toast("Sauvegarde restaurée.");
-        }
-      );
-    } catch (error) {
-      showModal("Import impossible", error.message || "Le fichier sélectionné n'a pas pu être lu.");
-    } finally {
-      event.target.value = "";
-    }
+      const account = Array.isArray(payload?.accounts)
+        ? payload.accounts.find(item => typeof item?.email === "string" && item.email.toLowerCase() === currentUser.email.toLowerCase()) : null;
+      confirmRestore(account?.data || account?.state || payload?.data || payload);
+    } catch (error) { showModal("Import impossible", error.message || "Le fichier ne peut pas être lu."); }
+    finally { event.target.value = ""; }
   });
 
   document.getElementById("reset-data").addEventListener("click", () => {
-    showModal(
-      "Réinitialiser les données ?",
-      "Cette action effacera le profil, le programme et l'historique de ce compte sur ce navigateur. Cette opération ne peut pas être annulée.",
-      "Réinitialiser",
-      () => {
-        state = structuredClone(DEFAULTS);
-        state.profile.onboardingComplete = true;
-        state.profile.name = currentUser ? (state.profile.name || "") : "";
-        selectedProgramWeek = 1;
-        save();
-        renderAll();
-        toast("Données réinitialisées.");
-      }
-    );
+    showModal("Supprimer ton compte Rythélo ?", "Ton profil, tes programmes, tes objectifs et tes sorties seront supprimés de Rythélo.", "Supprimer", async () => {
+      try {
+        if (pendingSync) await pendingSync;
+        clearTimeout(saveTimer);
+        await api("/api/account", "DELETE");
+        savedCount = editCount;
+        location.assign("/");
+      } catch (error) { toast(error.message); }
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -2327,21 +1995,104 @@
   // ---------------------------------------------------------------------------
 
   function formatDateForInput(date) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
+    return parisDate(date);
   }
 
-  const earliestTargetDate = new Date();
-  earliestTargetDate.setDate(earliestTargetDate.getDate() + 14);
+  function shortDay(date) {
+    return new Intl.DateTimeFormat("fr-FR", {day: "numeric", month: "short", timeZone: "Europe/Paris"})
+      .format(new Date(date + "T12:00:00Z"));
+  }
 
   const targetDateInput = document.getElementById("target-date");
-  targetDateInput.min = formatDateForInput(earliestTargetDate);
-
-  if (!targetDateInput.value) {
-    targetDateInput.value = formatDateForInput(earliestTargetDate);
+  const start = Date.parse(parisDate());
+  targetDateInput.min = new Date(start + 86_400_000).toISOString().slice(0, 10);
+  targetDateInput.max = new Date(start + 112 * 86_400_000).toISOString().slice(0, 10);
+  const premiumWorkspace = createPremiumWorkspace({
+    getState: () => state,
+    getSessions: getAllSessions,
+    async saveSchedule(sessionId, date) {
+      if (!await syncAccountData()) throw new Error("Enregistre tes modifications en attente.");
+      try {
+        acceptAccount(await api("/api/calendar", "PATCH", {revision, sessionId, date}));
+        renderDashboard();
+        renderProgramme();
+      } catch (error) {
+        if (error.status === 409) setSyncError(error);
+        throw error;
+      }
+    }
+  });
+  window.addEventListener("popstate",()=>{ if(document.body.classList.contains("app-ready")) navigate(location.hash.slice(1) || "dashboard",true); });
+  const loadStrava=installStrava(api,showModal,toast);
+  document.getElementById("progress-window").addEventListener("change",renderProgress);
+  document.getElementById("activities-filter").addEventListener("input",renderActivities);
+  document.getElementById("goal-type").addEventListener("change",syncGoalField);
+  document.querySelectorAll("[data-auth-mode]").forEach(b=>b.addEventListener("click",()=>setAuthMode(b.dataset.authMode)));
+  document.getElementById("toggle-preview").addEventListener("click",async e=>{
+    const button=e.currentTarget; button.disabled=true;
+    try { if (!await syncAccountData()) return; acceptAccount(await api("/api/preview","POST",{enabled:!premiumPreview})); renderAll(); toast(premiumPreview?"Aperçu de test ouvert.":"Retour à l’offre gratuite."); }
+    catch(error){toast(error.message);} finally {button.disabled=false;}
+  });
+  document.addEventListener("click",async e=>{
+    const b=e.target.closest("[data-missed],[data-plan-date],[data-edit-goal],[data-finish-goal]");
+    if (!b) return;
+    if (b.hasAttribute("data-plan-date")) {navigate("calendrier"); premiumWorkspace.calendar(b.dataset.sessionId);document.getElementById("calendar-date").focus();return;}
+    if (b.dataset.editGoal) {openGoalModal(state.goals.find(g=>g.id===b.dataset.editGoal));return;}
+    if (b.dataset.finishGoal) {
+      const g=state.goals.find(g=>g.id===b.dataset.finishGoal);
+      if (g.finished && state.goals.filter(item=>!item.finished).length >= (state.premium?10:1)) {toast("Termine un objectif en cours avant de rouvrir celui-ci.");return;}
+      g.finished=!g.finished;save();renderGoals();if(await syncAccountData()) toast(g.finished?"Objectif terminé.":"Objectif rouvert.");return;
+    }
+    b.disabled=true;
+    try { if (!await syncAccountData()) return; const sessionId=b.dataset.missed;
+      acceptAccount(await api("/api/plan/session","PATCH",{revision,sessionId,missed:!state.plan.missed?.includes(sessionId)}));
+      focusedSessionId=sessionId;renderAll();toast("Statut de la séance enregistré.");
+    } catch(error){toast(error.message);} finally {b.disabled=false;}
+  });
+  document.getElementById("availability-form").addEventListener("submit",async e=>{
+    e.preventDefault();
+    if (!await syncAccountData()) return;
+    const body={revision,frequency:Number(document.getElementById("cycle-slots").value),duration:Number(document.getElementById("cycle-minutes").value)};
+    try { const diff=await api("/api/plan/availability","POST",body);
+      showModal("Adapter les séances à venir ?", "Séances à placer : "+diff.before+" → "+diff.after+". Temps total correspondant : "+diff.priorMinutes+" → "+diff.newMinutes+" min. La version précédente sera archivée.","Appliquer",async()=>{
+        try {acceptAccount(await api("/api/plan/availability","PATCH",body));renderAll();toast("Programme mis à jour.");} catch(error){toast(error.message);}
+      });
+    } catch(error){toast(error.message);}
+  });
+  const linkDialog=document.getElementById("link-ride-dialog");
+  document.addEventListener("click",e=>{
+    const id=e.target.closest("[data-link-existing]")?.dataset.linkExisting;
+    if (!id) return;
+    const session=getAllSessions().find(s=>s.id===id);
+    const options=visibleActivities().filter(a=>!a.sessionId);
+    if (!options.length) { toast("Aucune sortie libre dans la période visible de ton historique.");return; }
+    linkDialog.dataset.session=id;
+    document.getElementById("link-ride-session").textContent=session.title+" · "+session.duration+" min prévues";
+    const select=document.getElementById("link-ride-choice");
+    select.replaceChildren(...options.map(a=>new Option(shortDay(parisDate(new Date(a.date)))+" · "+a.title+" · "+a.duration+" min",a.id)));
+    linkDialog.showModal();
+  });
+  document.getElementById("link-ride-cancel").addEventListener("click",()=>linkDialog.close());
+  document.getElementById("link-ride-form").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const ride=state.completed.find(a=>a.id===document.getElementById("link-ride-choice").value && !a.sessionId);
+    if (!ride || state.completed.some(a=>a.sessionId===linkDialog.dataset.session)) {toast("Cette association a changé. Recharge ton carnet.");return;}
+    ride.sessionId=linkDialog.dataset.session;save();
+    if (await syncAccountData()) { linkDialog.close();renderAll();toast("Sortie associée à la séance."); }
+  });
+  const collapseButton=document.getElementById("collapse-menu");
+  const sidebarNav=document.querySelectorAll(".sidebar .nav-item");
+  sidebarNav.forEach(b=>{const label=b.querySelector("span")?.textContent.trim();if(label){b.title=label;b.setAttribute("aria-label",label);}});
+  function setSidebar(compact) {
+    appShell.classList.toggle("compact-menu",compact);
+    collapseButton.setAttribute("aria-expanded",String(!compact));
+    collapseButton.title=compact?"Développer la barre latérale":"Réduire la barre latérale";
+    collapseButton.setAttribute("aria-label",collapseButton.title);
   }
-
-  restoreDataFileHandle().finally(() => initialiseAccount());
+  try {setSidebar(localStorage.getItem("rythelo-menu-compact")==="yes");} catch {setSidebar(false);}
+  collapseButton.addEventListener("click",()=>{
+    const compact=!appShell.classList.contains("compact-menu");setSidebar(compact);
+    try {localStorage.setItem("rythelo-menu-compact",compact?"yes":"no");} catch {}
+  });
+  void initialiseAccount();
 })();

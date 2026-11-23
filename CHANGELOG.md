@@ -1,11 +1,25 @@
-# Historique des versions — VéloPulse
+# Versions de Rythélo
 
-## V10
-- Séparation du projet en `index.html`, `style.css` et `script.js` pour faciliter la lecture et la modification du code.
-- Conservation des images dans `assets/` et de la fonction Cloudflare dans `functions/`.
-- Ajustement de la barre latérale : la carte Premium et le profil conservent leur hauteur ; la barre latérale défile si l'écran est trop bas.
-- Conservation du fonctionnement local sans Node.js et de l'export JSON.
+## V16
 
-## Base V9
-- Illustration minimaliste de parcours cycliste.
-- Enregistrement local et sauvegarde JSON des données.
+- Nouvelle identité alpine, calendrier semaine et mois gratuit, tableau de bord hebdomadaire et objectifs modifiables.
+- Inscription autonome par adresse confirmée et mot de passe, récupération et profil guidé en quatre étapes.
+- Offre gratuite par défaut et essai Premium privé facultatif avec sortie explicite.
+- Association des sorties aux séances, correction des statuts et aperçu des modifications de disponibilité avant archivage.
+- Consultation Strava préparée avec consentement, lecture à la demande et révocation. Activation soumise à la configuration du propriétaire.
+- Vitrine téléchargeable fonctionnelle, lanceur Windows et guide de stockage et de sauvegarde.
+
+## V15
+
+- Nouvelle présentation du site et refonte de l’espace connecté sur ordinateur et téléphone.
+- Séances repliables avec répétitions regroupées et consignes à la demande.
+- Calendrier Premium synchronisé, export .ics, comparaison de deux périodes et minuteur d’intervalles.
+- Accès d’aperçu Premium dans la version privée, paiement désactivé.
+
+## V14
+
+- Page d’arrivée publique et exemple interactif avant l’inscription.
+- Comptes serveur, migration des sauvegardes V13, synchronisation et suppression du compte.
+- Séances progressives, comparaison des sorties réellement similaires et évaluation du cap chiffré.
+- Explication Gemini facultative, campagnes mesurées avec accord et emplacement partenaire paramétrable.
+- Checkout Stripe, portail client et traitement des abonnements préparés côté serveur.

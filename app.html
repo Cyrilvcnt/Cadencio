@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="fr">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
+  <meta content="#10254a" name="theme-color"/>
+  <meta content="Rythélo — programmes vélo clairs, progressifs et personnalisés." name="description"/>
+  <title>
+   Rythélo — Ton entraînement vélo
+  </title>
+    <meta name="robots" content="noindex"/>
+    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml"/>
+    <link rel="stylesheet" href="/workout.css"/>
+    <link rel="stylesheet" href="/style.css"/>
+
+ </head>
+ <body>
+  <div class="auth-screen visible" id="auth-screen">
+   <div class="auth-shell">
+    <section class="auth-story">
+     <a class="auth-brand" href="/" aria-label="Rythélo, retour à l’accueil"><span class="brand-mark">R</span><strong>RYTHÉLO</strong></a>
+     <div class="auth-story-copy">
+      <h1>Un cap clair. Des sorties qui te font avancer.</h1>
+      <p>Organise ton entraînement, garde une trace de tes sorties et prépare ton prochain objectif sans te comparer aux autres.</p>
+     </div>
+     <div class="auth-story-foot">Rythélo t'aide à construire une routine progressive. Les séances restent adaptables à tes sensations et à tes disponibilités.</div>
+    </section>
+    <section class="auth-panel">
+     <div class="auth-panel-inner" id="auth-account-panel">
+      <h2 id="auth-title">Crée ton compte</h2>
+      <p class="auth-intro" id="auth-intro">Utilise ton adresse e-mail pour recevoir un lien de connexion. Tu complèteras ensuite ton profil cycliste.</p>
+      <form id="auth-form" class="auth-form-grid">
+       <div class="field">
+        <label for="auth-email">Adresse e-mail</label>
+        <input id="auth-email" type="email" maxlength="254" autocomplete="email" placeholder="toi@exemple.fr" required>
+       </div>
+       <div class="field" id="auth-password-field"><label for="auth-password">Mot de passe</label>
+        <input id="auth-password" type="password" maxlength="128" autocomplete="current-password" required>
+        <small id="password-hint">12 à 128 caractères.</small></div>
+       <button class="btn auth-submit" id="auth-submit" type="submit">Créer mon compte</button>
+      </form>
+      <a id="sites-sign-in" class="btn auth-submit" href="/signin-with-chatgpt?return_to=%2Fmon-espace" target="_top" hidden>Continuer avec ChatGPT</a>
+      <p class="auth-error" id="auth-error" role="status"></p>
+      <a id="local-auth-link" class="btn outline small" hidden>Ouvrir le lien de test</a>
+      <div id="auth-recovery" class="form-actions"><button type="button" class="text-link" data-auth-mode="reset">Mot de passe oublié</button><button type="button" class="text-link" data-auth-mode="link">Recevoir un lien de connexion</button></div>
+      <p class="auth-switch"><span id="auth-switch-label">Tu as déjà un compte ?</span><button id="auth-switch-button" type="button">Se connecter</button></p>
+      <p class="auth-privacy"><a href="/">Retour à l’accueil</a> <span aria-hidden="true">·</span> <a href="/confidentialite">Confidentialité</a></p>
+     </div>
+     <div class="auth-panel-inner" id="auth-onboarding-panel" hidden>
+      <h2 id="wizard-title">Ton profil cycliste</h2>
+      <p id="wizard-step" class="section-kicker" aria-live="polite"></p>
+      <progress class="wizard-progress" id="wizard-progress" max="4" value="1" aria-label="Avancement du profil"></progress>
+      <form id="onboarding-form" class="auth-form-grid">
+       <section data-wizard-step="1">
+        <div class="field"><label for="onboarding-name">Ton prénom ou pseudo</label><input id="onboarding-name" maxlength="24" autocomplete="given-name" placeholder="Camille" required></div>
+        <div class="field"><label for="onboarding-level">Ton expérience</label><select id="onboarding-level"><option value="debutant">Je débute</option><option value="occasionnel" selected>Je pédale de temps en temps</option><option value="regulier">Je roule régulièrement</option><option value="tres_regulier">Je roule très régulièrement</option></select></div><div class="field"><label for="onboarding-discipline">Ta pratique</label><select id="onboarding-discipline"><option value="route">Route</option><option value="gravel">Gravel</option><option value="vtt">VTT</option><option value="urbain">Vélo urbain</option><option value="loisir">Loisir</option></select></div><div class="field"><label for="onboarding-place">Où aimes-tu rouler ?</label><select id="onboarding-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>
+       </section>
+       <section data-wizard-step="2" hidden>
+        <div class="field"><label for="onboarding-goal">Ton objectif</label><select id="onboarding-goal"><option value="endurance">Développer mon endurance</option><option value="general">Progresser à vélo</option><option value="maintien">Me maintenir en forme</option><option value="regularite">Rouler plus régulièrement</option><option value="technique">Améliorer mon pédalage</option><option value="longues-sorties">Allonger mes sorties</option><option value="target">Préparer un événement ou un défi précis</option></select></div>
+        <div id="onboarding-target" hidden>
+         <div class="field"><label for="onboarding-event">Nom de ton défi</label><input id="onboarding-event" maxlength="100" placeholder="Ma première cyclo dans les Alpes"></div>
+         <div class="field"><label for="onboarding-km">Distance en une sortie (km, facultatif)</label><input id="onboarding-km" type="number" min="1" max="500" step="0.1"></div>
+         <div class="field"><label for="onboarding-date">Date du défi (facultatif)</label><input id="onboarding-date" type="date"><small>Les cycles couvrent jusqu’à 16 semaines. Pour un événement plus lointain, prépare une étape intermédiaire.</small></div>
+        </div>
+       </section>
+       <section data-wizard-step="3" hidden>
+        <div class="field"><label for="onboarding-frequency">Sorties souhaitées par semaine</label><select id="onboarding-frequency"><option value="1" >1</option><option value="2" >2</option><option value="3" selected>3</option><option value="4" >4</option></select></div><div class="field"><label for="onboarding-duration">Temps disponible par sortie</label><select id="onboarding-duration"><option value="30" >30 min</option><option value="45" >45 min</option><option value="60" selected>60 min</option><option value="75" >75 min</option><option value="90" >90 min</option><option value="120" >120 min</option><option value="150" >150 min</option><option value="180" >180 min</option></select></div><div class="field"><label for="onboarding-availability">Quand peux-tu rouler ?</label><select id="onboarding-availability"><option value="flex">Je choisis librement mes jours</option><option value="week">Plutôt en semaine</option><option value="weekend">Plutôt le week-end</option></select></div>
+        <details><summary>Mes repères sportifs (facultatif)</summary>
+         <div class="field"><label for="onboarding-reference">Durée de ma plus longue sortie récente (min)</label><input id="onboarding-reference" type="number" min="15" max="360"></div>
+         <div class="field"><label for="onboarding-speed">Vitesse habituelle sur le plat (km/h)</label><input id="onboarding-speed" type="number" step="0.1" min="5" max="60"></div>
+         <small>Tu peux continuer sans capteur. Les séances donnent également des repères de souffle et de ressenti.</small></details>
+       </section>
+       <section data-wizard-step="4" hidden><h3>Ton point de départ</h3><dl id="wizard-summary" class="profile-summary"></dl></section>
+       <div class="form-actions"><button class="btn outline" id="wizard-back" type="button" hidden>Précédent</button><button class="btn" id="wizard-next" type="button">Continuer</button>
+       <button class="btn" id="wizard-submit" type="submit" hidden>Créer mon premier programme</button></div>
+       <button class="text-link" id="wizard-later" type="button" hidden>Enregistrer le profil et explorer</button>
+      </form>
+      <p class="auth-error" id="onboarding-error" role="alert"></p>
+      <button class="btn outline small" id="onboarding-import" type="button" hidden>Importer mon historique V13</button>
+      <p class="auth-privacy"><a href="/confidentialite">Comment sont utilisées tes données</a></p>
+     </div>
+     <div class="auth-panel-inner" id="auth-quickstart-panel" hidden>
+      <h2 id="quickstart-title">Par quoi on commence ?</h2>
+      <p class="auth-intro">Ton profil est prêt. Choisis la première étape, tu pourras revenir ici à tout moment.</p>
+      <div class="auth-quickstart">
+       <button class="quickstart-choice" type="button" data-start="goal"><span class="quickstart-icon">◎</span><span><strong>Créer mon premier objectif</strong><small>Choisir un cap motivant et suivre son avancement.</small></span></button>
+       <button class="quickstart-choice" type="button" data-start="plan"><span class="quickstart-icon">↗</span><span><strong>Préparer mon premier programme</strong><small>Organiser les prochaines semaines jusqu'au jour J.</small></span></button>
+       <button class="quickstart-choice" type="button" data-start="explore"><span class="quickstart-icon">⌂</span><span><strong>Découvrir mon espace</strong><small>Explorer l'accueil et configurer tout ça plus tard.</small></span></button>
+      </div>
+     </div>
+    </section>
+   </div>
+  </div>
+  <div class="app-shell" hidden>
+   <aside class="sidebar" id="main-sidebar" aria-label="Menu principal">
+    <div class="brand">
+     <div class="brand-mark">
+      R
+     </div>
+     <div class="brand-name">Rythélo</div>
+    </div>
+    <nav aria-label="Navigation principale" class="nav-list">
+     <button class="nav-item active" data-page="dashboard">
+      <svg viewbox="0 0 24 24">
+       <rect height="8" rx="2" width="8" x="3" y="3">
+       </rect>
+       <rect height="5" rx="2" width="8" x="13" y="3">
+       </rect>
+       <rect height="11" rx="2" width="8" x="13" y="10">
+       </rect>
+       <rect height="8" rx="2" width="8" x="3" y="13">
+       </rect>
+      </svg>
+      <span>
+       Accueil
+      </span>
+     </button>
+     <button class="nav-item" data-page="programme">
+      <svg viewbox="0 0 24 24">
+       <rect height="17" rx="2" width="18" x="3" y="4">
+       </rect>
+       <path d="M8 2v4M16 2v4M3 9h18M8 13h3M8 17h7">
+       </path>
+      </svg>
+      <span>
+       Programme
+      </span>
+     </button>
+<button class="nav-item" type="button" data-page="calendrier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v15H3zM7 3v5m10-5v5M3 11h18m-14 4h3m3 0h3"/></svg><span>Calendrier</span></button>
+     <button class="nav-item" data-page="activites">
+      <svg viewbox="0 0 24 24">
+       <circle cx="6" cy="17" r="3"></circle>
+       <circle cx="18" cy="17" r="3"></circle>
+       <path d="m6 17 4-9h4l4 9M9 12h7M11 8l2 9"></path>
+      </svg>
+      <span>Activités</span>
+     </button>
+     <button class="nav-item" data-page="progression">
+      <svg viewbox="0 0 24 24">
+       <path d="M3 3v18h18M7 14l4-4 3 3 6-7">
+       </path>
+      </svg>
+      <span>
+       Progression
+      </span>
+     </button>
+<button class="nav-item" type="button" data-page="objectifs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 8-8m-1-2v3h3"/></svg><span>Mes objectifs</span></button>
+     <button class="nav-item" data-page="premium">
+      <svg viewbox="0 0 24 24">
+       <path d="m12 3 2.3 5.1L20 9l-4.2 3.8 1.1 5.7L12 15.7l-4.9 2.8 1.1-5.7L4 9l5.7-.9L12 3Z">
+       </path>
+      </svg>
+      <span>
+       Premium
+      </span>
+     </button>
+     <button class="nav-item" data-page="profil">
+      <svg viewbox="0 0 24 24">
+       <circle cx="12" cy="8" r="4">
+       </circle>
+       <path d="M4 21a8 8 0 0 1 16 0">
+       </path>
+      </svg>
+      <span>
+       Profil
+      </span>
+     </button>
+    </nav>
+    <button class="collapse-menu" type="button" id="collapse-menu" aria-controls="main-sidebar" aria-expanded="true" aria-label="Réduire la barre latérale"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m8-11-3 3 3 3"/></svg><span>Réduire le menu</span></button>
+    <div class="sidebar-spacer"></div>
+    <div class="side-premium"><strong>Rythélo Premium</strong><p>Comparaisons, minuteur et exports.</p><button data-page="premium" type="button">Voir les outils</button></div>
+    <div class="side-user">
+     <div class="avatar" id="side-avatar">V</div>
+     <div class="side-user-meta">
+      <strong id="side-name">Ton prénom</strong>
+      <small id="side-tier-label">Offre gratuite</small>
+     </div>
+     <button class="side-logout" id="logout-button" type="button" title="Se déconnecter" aria-label="Se déconnecter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H5v16h6M10 12h10m-4-4 4 4-4 4"/></svg></button>
+    </div>
+   </aside>
+   <button class="menu-backdrop" id="menu-backdrop" type="button" aria-label="Fermer le menu" tabindex="-1"></button>
+   <main id="workspace-main">
+    <header class="topbar">
+     <button class="mobile-menu-button" id="mobile-menu-button" type="button" aria-label="Ouvrir le menu" aria-controls="main-sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+     </button>
+     <div class="mobile-brand">
+      <div class="brand-mark">
+       R
+      </div>
+      Rythélo
+     </div>
+     <div class="crumb">
+      <span>Mon espace</span><span class="breadcrumb-accent" aria-hidden="true">/</span>
+      <strong id="breadcrumb">
+       Accueil
+      </strong>
+     </div>
+     <div class="top-actions">
+      <button aria-label="Aide" class="top-icon" id="help-button" title="Aide">
+       <svg viewbox="0 0 24 24">
+        <circle cx="12" cy="12" r="9">
+        </circle>
+        <path d="M9.6 9a2.5 2.5 0 1 1 4.6 1.3c-.8 1-2.2 1.4-2.2 3M12 17h.01">
+        </path>
+       </svg>
+      </button>
+      <button class="profile-shortcut" data-page="profil">
+       <div class="avatar" id="top-avatar">
+        C
+       </div>
+       <span id="top-name">Ton prénom</span>
+      </button>
+     </div>
+    </header>
+    <div class="content">
+     <div id="sync-error" class="sync-error" role="alert" hidden><span id="sync-error-text"></span><button class="btn outline small" id="retry-sync" type="button">Réessayer</button></div>
+     <section class="page active" id="page-dashboard">
+      <div class="page-heading">
+       <div><h1 id="dashboard-greeting">Mon espace vélo</h1><p class="subheading" id="dashboard-date"></p></div>
+       <button class="btn outline" data-add-activity type="button">Ajouter une sortie</button>
+      </div>
+      <article class="hero">
+       <div class="hero-copy">
+        <p class="hero-label" id="dashboard-hero-label">Ton premier cycle</p>
+        <h2 id="dashboard-hero-title">Prépare ton prochain cap.</h2>
+        <p id="dashboard-hero-description">Un programme construit autour de tes objectifs et de tes créneaux.</p>
+        <button class="btn" id="dashboard-main-action" data-page="builder" type="button">Créer mon programme</button>
+       </div>
+       <img class="hero-photo" src="/assets/cols-alpins.webp" srcset="/assets/cols-alpins-petit.webp 840w, /assets/cols-alpins.webp 1536w" sizes="(max-width: 900px) 100vw, 72vw" alt="" width="1536" height="1024" fetchpriority="high">
+      </article>
+      <section class="panel weekly-overview" aria-labelledby="week-overview-title"><div class="panel-head"><h2 id="week-overview-title">Ma semaine à vélo</h2><button class="text-link" data-page="calendrier">Ouvrir le calendrier</button></div>
+       <p id="week-caption"></p><div class="week-strip" id="week-strip"></div><div id="week-totals" class="summary-line"></div></section>
+      <div class="ad-banner" id="free-ad-banner" hidden>
+       <span class="ad-tag">Publicité</span>
+       <div id="sponsor-ad" hidden><strong id="sponsor-name"></strong><p id="sponsor-description"></p><a id="sponsor-link" target="_blank" rel="sponsored noopener noreferrer">Voir le partenaire</a></div>
+       <div id="adsense-ad" class="adsense-ad" hidden aria-label="Annonce Google AdSense"></div>
+       <div id="ad-placeholder"><strong>Espace publicitaire</strong><p>Le bandeau Google AdSense apparaîtra ici après sa configuration.</p></div>
+      </div>
+      <section aria-labelledby="dashboard-stats-title">
+       <div class="section-title"><h2 id="dashboard-stats-title">Tes activités</h2><span>7 derniers jours</span></div>
+       <div class="stats-grid">
+        <div class="stat-card"><span class="stat-top">Sorties</span><strong class="stat-value" id="stat-sessions">0</strong></div>
+        <div class="stat-card"><span class="stat-top">Distance</span><strong class="stat-value" id="stat-distance">0 km</strong></div>
+        <div class="stat-card"><span class="stat-top">Temps à vélo</span><strong class="stat-value" id="stat-minutes">0 min</strong></div>
+        <div class="stat-card"><span class="stat-top">Vitesse moyenne</span><strong class="stat-value" id="stat-speed">—</strong></div>
+       </div>
+      </section>
+      <section class="panel dashboard-program-progress" id="dashboard-program-progress" hidden aria-label="Avancement du programme">
+       <div class="dashboard-program-progress-top">
+        <div><h2>Mon cycle</h2><p id="dashboard-program-progress-label">0 / 0 séances validées</p></div>
+        <strong class="dashboard-program-progress-percent" id="dashboard-program-progress-percent">0 %</strong>
+       </div>
+       <div class="dashboard-program-progress-track" role="progressbar" aria-label="Séances du programme validées" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span id="dashboard-program-progress-bar"></span>
+       </div>
+      </section>
+      <div class="dashboard-grid">
+       <section class="panel">
+        <div class="panel-head"><h2>À venir</h2><button class="text-link" data-page="programme" type="button">Mon programme</button></div>
+        <div id="dashboard-sessions"></div>
+       </section>
+       <section class="panel recent-panel">
+        <div class="panel-head"><h2>Dernières sorties</h2><button class="text-link" data-page="activites" type="button">Tout voir</button></div>
+        <p id="dashboard-activity-range" class="panel-subtitle"></p>
+        <div id="dashboard-recent-activities"></div>
+       </section>
+      </div>
+      <section class="panel goals-panel">
+       <div class="panel-head"><h2>Mon cap</h2><button class="text-link" data-page="objectifs">Gérer mes objectifs</button></div>
+       <div id="dashboard-goals" class="goal-cards"></div>
+      </section>
+     </section>
+     <section class="page" id="page-programme">
+      <div class="page-heading">
+       <div>
+        <h1>
+         Mon programme
+        </h1>
+        <p class="subheading">
+         Tes séances, les ajustements et ton objectif.
+        </p>
+       </div>
+       <div class="page-actions">
+        <button class="btn" data-add-activity type="button">Ajouter une sortie</button>
+        <details class="programme-options">
+         <summary class="btn outline">Options</summary>
+         <div><button class="btn outline small" id="export-program" type="button">Exporter le programme</button><button class="btn outline small" data-page="builder" type="button">Nouveau programme</button></div>
+        </details>
+       </div>
+      </div>
+      <div class="panel programme-overview">
+       <p class="label-kicker">Objectif du cycle</p>
+       <h2 id="programme-objective-title">
+        Ton objectif
+       </h2>
+       <p id="programme-objective-summary">
+        Ton objectif et le calendrier de ce cycle.
+       </p>
+       <button class="readiness-link" type="button" id="readiness-quick" hidden></button>
+       <div class="goal-progress" id="goal-progress" hidden>
+        <div class="goal-progress-head"><strong>Séances du cycle validées</strong><span id="goal-progress-label">0 / 0 km</span></div>
+        <div class="goal-progress-track"><span id="goal-progress-bar"></span></div>
+       </div>
+       <div class="chips">
+        <span class="chip" id="programme-duration-chip">
+         Durée du programme
+        </span>
+        <span class="chip" id="programme-frequency-chip">
+         Rythme hebdomadaire
+        </span>
+        <span class="chip" id="programme-level-chip">
+         Niveau
+        </span>
+       </div>
+      </div>
+      <div class="panel programme-panel">
+       <div class="panel-head programme-panel-head">
+        <div>
+         <h2>
+          Séances de la semaine
+         </h2>
+         <p class="panel-subtitle" id="programme-summary">
+          Chaque sortie affiche son échauffement, son bloc de travail et son retour au calme.
+         </p>
+        </div>
+        <div class="week-picker">
+         <label for="programme-week-select">
+          Afficher
+         </label>
+         <select aria-label="Choisir une semaine" id="programme-week-select">
+         </select>
+        </div>
+       </div>
+       <div class="week-focus" id="programme-week-focus">
+       </div>
+       <div class="programme-list" id="programme-list">
+       </div>
+      </div>
+      <section class="panel coach-panel" id="programme-coach" aria-labelledby="feedback-title" hidden>
+       <div class="coach-grid">
+        <div><h3 id="feedback-title">Ajustement de ton entraînement</h3><p id="feedback-description"></p><p id="feedback-speed" class="coach-detail" hidden></p><p id="feedback-change" class="coach-change" hidden></p></div>
+        <div id="readiness-card" class="readiness-card" hidden><h3 id="readiness-title"></h3><p id="readiness-detail"></p><button class="btn outline small" id="revise-target" type="button" hidden>Ajuster mon cap</button></div>
+       </div>
+       <button class="btn outline small" id="coach-button" type="button" hidden>Demander un éclairage à Gemini</button>
+       <p id="coach-advice" class="coach-detail" role="status" hidden></p>
+     </section>
+       <section class="panel archive-list" id="plan-archives" hidden><h2>Mes programmes précédents</h2><div id="archive-entries"></div></section>
+      <details class="panel" id="availability-editor" hidden><summary>Adapter mes disponibilités pour ce cycle</summary>
+       <p>Les séances déjà datées, réalisées et passées restent en place.</p><form id="availability-form" class="field-grid">
+       <div class="field"><label for="cycle-slots">Sorties par semaine</label><select id="cycle-slots"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+       <div class="field"><label for="cycle-minutes">Minutes disponibles par sortie</label><select id="cycle-minutes"><option>30</option><option>45</option><option>60</option><option>75</option><option>90</option><option>120</option><option>150</option><option>180</option><option>210</option></select></div>
+       <button class="btn outline small">Voir les changements</button></form></details>
+      <p class="notice">
+       <strong>
+        Pendant tes sorties
+       </strong>
+       ce programme est une base générale. Garde des jours de repos,
+          adapte chaque sortie à tes sensations et arrête-toi en cas de douleur, de malaise ou de fatigue inhabituelle.
+          
+      </p>
+     </section>
+     <section class="page" id="page-objectifs"><div class="page-heading"><div><h1>Mes objectifs</h1><p class="subheading">Un défi à préparer, une habitude à construire ou un cap à célébrer.</p></div><button class="btn" data-add-goal>Ajouter un objectif</button></div><div id="all-goals" class="goal-cards"></div></section>
+     <section class="page" id="page-builder">
+      <div class="page-heading">
+       <div>
+        <h1>
+         Créer mon programme
+        </h1>
+        <p class="subheading">
+         Ton premier programme est inclus gratuitement. Les cycles suivants sont réservés à Premium.
+        </p>
+       </div>
+      </div>
+      <div class="builder-layout">
+       <div class="panel form-panel">
+        <form id="builder-form">
+         <div class="form-section">
+          <div class="form-section-heading">
+           <div>
+            <h2>
+             Quel est ton objectif ?
+            </h2>
+            <p>
+             Choisis une progression régulière ou prépare une échéance qui compte pour toi.
+            </p>
+           </div>
+          </div>
+          <div class="choice-grid">
+           <label class="choice-card active" for="goal-mode-progress">
+            <input checked="" id="goal-mode-progress" name="goal-mode" type="radio" value="progress"/>
+            <span class="choice-icon">
+             ↗
+            </span>
+            <span class="choice-title">
+             Progresser / me maintenir en forme
+            </span>
+            <span class="choice-description">
+             Pour gagner en aisance, entretenir ta forme ou retrouver un rythme régulier.
+            </span>
+           </label>
+           <label class="choice-card" for="goal-mode-target">
+            <input id="goal-mode-target" name="goal-mode" type="radio" value="target"/>
+            <span class="choice-icon">
+             ◎
+            </span>
+            <span class="choice-title">
+             Préparer un objectif précis
+            </span>
+            <span class="choice-description">
+             Pour préparer une distance, une randonnée ou un rendez-vous à une date précise.
+            </span>
+           </label>
+          </div>
+          <div class="mode-options" id="progress-options">
+           <div class="form-grid">
+            <div class="field">
+             <label for="general-goal">
+              Ce que tu souhaites travailler
+             </label>
+             <select id="general-goal">
+              <option value="general">
+               Progresser de façon générale
+              </option>
+              <option value="maintien">
+               Me maintenir en forme
+              </option>
+              <option value="endurance">
+               Développer mon endurance
+              </option>
+              <option value="regularite">
+               Rouler plus régulièrement
+              </option>
+              <option value="technique">
+               Améliorer mon aisance à vélo
+              </option>
+              <option value="longues-sorties">
+               Être plus à l'aise sur les sorties longues
+              </option>
+             </select>
+             <small>
+              Le programme privilégie une progression régulière et des jours de récupération.
+             </small>
+            </div>
+            <div class="field">
+             <label for="general-weeks">
+              Durée du programme
+             </label>
+             <select id="general-weeks">
+              <option value="4">
+               4 semaines
+              </option>
+              <option value="6">
+               6 semaines
+              </option>
+              <option selected="" value="8">
+               8 semaines
+              </option>
+              <option value="12">
+               12 semaines
+              </option>
+             </select>
+             <small>
+              Choisis un cycle assez long pour installer des habitudes sans précipitation.
+             </small>
+            </div>
+           </div>
+          </div>
+          <div class="mode-options" hidden="" id="target-options">
+           <div class="form-grid">
+            <div class="field">
+             <label for="target-type">
+              Type d'objectif
+             </label>
+             <select id="target-type">
+              <option value="distance">
+               Parcourir une distance
+              </option>
+              <option value="event">
+               Préparer une randonnée ou un événement
+              </option>
+              <option value="duration">
+               Être à l'aise sur une certaine durée
+              </option>
+              <option value="regularity">
+               Atteindre un rythme de sorties
+              </option>
+              <option value="other">
+               Autre objectif
+              </option>
+             </select>
+            </div>
+            <div class="field">
+             <label for="target-description">
+              Nomme ton objectif <span class="optional-label">(facultatif)</span>
+             </label>
+             <input id="target-description" maxlength="140" placeholder="(Ex. : préparer une randonnée de 80 km)" type="text"/>
+             <small>
+              Par exemple, une randonnée dans la vallée.
+             </small>
+            </div>
+           </div>
+           <div class="field" id="target-value-field">
+            <label for="target-value" id="target-value-label">Distance visée en km</label>
+            <input id="target-value" type="number" min="1" max="500" step="0.1" placeholder="80">
+           </div>
+           <div class="field timeline-field">
+            <label>
+             Comment définir la durée ?
+            </label>
+            <div class="inline-choice-grid">
+             <label class="inline-choice" for="timeline-weeks">
+              <input checked="" id="timeline-weeks" name="timeline-mode" type="radio" value="weeks"/>
+              <span>
+               Choisir un nombre de semaines
+              </span>
+             </label>
+             <label class="inline-choice" for="timeline-date">
+              <input id="timeline-date" name="timeline-mode" type="radio" value="date"/>
+              <span>
+               Définir une date limite
+              </span>
+             </label>
+            </div>
+           </div>
+           <div class="field" id="target-weeks-option">
+            <label for="target-weeks">
+             Dans combien de temps ?
+            </label>
+            <select id="target-weeks">
+             <option value="4">
+              4 semaines
+             </option>
+             <option value="6">
+              6 semaines
+             </option>
+             <option selected="" value="8">
+              8 semaines
+             </option>
+             <option value="10">
+              10 semaines
+             </option>
+             <option value="12">
+              12 semaines
+             </option>
+            </select>
+           </div>
+           <div class="field" hidden="" id="target-date-option">
+            <label for="target-date">
+             Date de ton objectif
+            </label>
+            <input id="target-date" type="date"/>
+            <small>
+             Choisis une date qui laisse assez de temps pour progresser progressivement et récupérer.
+            </small>
+           </div>
+          </div>
+         </div>
+         <div class="form-divider">
+         </div>
+         <div class="form-section">
+          <div class="form-section-heading">
+           <div>
+            <h2>
+             Ton expérience à vélo
+            </h2>
+            <p>
+             Choisis le niveau qui correspond à tes habitudes actuelles.
+            </p>
+           </div>
+          </div>
+          <div class="form-grid">
+           <div class="field">
+            <label for="level">
+             À quelle fréquence roules-tu ?
+            </label>
+            <select id="level">
+             <option value="debutant">
+              Je débute
+             </option>
+             <option selected="" value="occasionnel">
+              De temps en temps
+             </option>
+             <option value="regulier">
+              Régulièrement
+             </option>
+             <option value="tres_regulier">
+              Tout le temps
+             </option>
+            </select>
+            <small>
+             Débutant : tu reprends ou commences. Occasionnel : tu roules certaines semaines. Régulier : tu as déjà une habitude. Tout le temps : le vélo fait partie de ta routine.
+            </small>
+           </div>
+           <div class="field">
+            <label for="frequency">
+             Nombre de créneaux par semaine
+            </label>
+            <select id="frequency">
+             <option value="1">
+              1 séance
+             </option>
+             <option value="2">
+              2 séances
+             </option>
+             <option selected="" value="3">
+              3 séances
+             </option>
+             <option value="4">
+              4 séances
+             </option>
+             <option value="5">
+              5 séances
+             </option>
+             <option value="6">
+              6 séances
+             </option>
+             <option value="7">
+              7 séances
+             </option>
+            </select>
+            <small>
+             De 5 à 7 créneaux, une partie sera réservée à la récupération plutôt qu'à des sorties vélo supplémentaires.
+            </small>
+           </div>
+           <div class="field">
+            <label for="duration">
+             Temps disponible par sortie
+            </label>
+            <select id="duration">
+             <option value="30">
+              Environ 30 minutes
+             </option>
+             <option value="45">
+              Environ 45 minutes
+             </option>
+             <option selected="" value="60">
+              Environ 1 heure
+             </option>
+             <option value="75">
+              Environ 1 h 15
+             </option>
+             <option value="90">
+              Environ 1 h 30
+             </option>
+             <option value="120">
+              Environ 2 heures
+             </option>
+             <option value="150">
+              Environ 2 h 30
+             </option>
+             <option value="180">
+              Environ 3 heures
+             </option>
+             <option value="210">
+              Plus de 3 heures
+             </option>
+            </select>
+            <small>
+             Le programme reste dans ce créneau et tient compte de ton expérience.
+            </small>
+           </div>
+           <div class="field">
+            <label for="availability">
+             Quelles sont tes disponibilités générales ?
+            </label>
+            <select id="availability">
+             <option value="week">
+              En semaine et le week-end
+             </option>
+             <option value="weekend">
+              Plutôt le week-end
+             </option>
+             <option value="flex">
+              Elles changent selon les semaines
+             </option>
+            </select>
+            <small>
+             Cette préférence ne fixe aucun jour : tu places librement les sorties dans ta semaine.
+            </small>
+           </div>
+          </div>
+         </div>
+         <div class="form-section references-section">
+          <h2>Tes repères récents</h2>
+          <p>Ces champs sont facultatifs. Si tu as déjà enregistré des sorties, Rythélo s’appuie d’abord sur elles.</p>
+          <div class="form-grid">
+           <div class="field"><label for="reference-minutes">Plus longue sortie récente en minutes</label><input type="number" min="15" max="360" id="reference-minutes" placeholder="75"></div>
+           <div class="field"><label for="reference-speed">Vitesse habituelle en extérieur en km/h</label><input type="number" min="5" max="60" step="0.1" id="reference-speed" placeholder="23"></div>
+          </div>
+         </div>
+         <div class="builder-access-note" id="builder-access-note" hidden>
+          <strong>Une nouvelle création est réservée à Premium.</strong>
+          <span>Ton offre gratuite conserve ton premier programme et te permet de valider toutes ses séances.</span>
+          <button class="btn outline small" type="button" data-page="premium">Découvrir Premium</button>
+         </div>
+         <div class="form-submit">
+          <button class="btn" type="submit">
+           Générer mon programme
+           <svg viewbox="0 0 24 24">
+            <path d="M5 12h14M13 5l7 7-7 7">
+            </path>
+           </svg>
+          </button>
+          <small>
+           Ton programme sera organisé semaine par semaine.
+          </small>
+         </div>
+        </form>
+       </div>
+       <aside class="info-panel">
+        <h3>
+         Un programme qui s'adapte à toi
+        </h3>
+        <p>
+         Chaque séance indique la durée de l'échauffement, du bloc principal et du retour au calme. Les intensités utilisent une échelle d'effort de 1 à 10 et le test de la parole : pas besoin d'une vitesse fixe qui ne conviendrait pas à tous les parcours.
+        </p>
+        <ul>
+         <li>
+          Un niveau adapté à ton expérience
+         </li>
+         <li>
+          Des sorties réparties sur plusieurs semaines
+         </li>
+         <li>
+          Des journées de récupération prévues
+         </li>
+         <li>
+          Un objectif et une durée clairement définis
+         </li>
+        </ul>
+        <div class="info-callout">
+         <strong>
+          À retenir
+         </strong>
+         <p>
+          Le programme reste une proposition générale. Il doit être adapté à tes sensations,
+                à ta santé et, pour les efforts longs ou soutenus, aux conseils d'un adulte ou d'un encadrant.
+         </p>
+        </div>
+       </aside>
+      </div>
+     </section>
+     <section class="page" id="page-progression">
+      <div class="page-heading">
+       <div>
+        <h1>
+         Ma progression
+        </h1>
+        <p class="subheading">
+         Retrouve les sorties que tu as validées et observe ta régularité.
+        </p>
+       </div>
+       <button class="btn outline" id="export-history">
+        Exporter mon historique
+       </button>
+      </div>
+      <div class="progress-layout">
+       <div class="panel">
+        <div class="panel-head">
+         <h2>
+          Temps passé à vélo
+         </h2>
+         <span class="chip" id="chart-range">
+          4 dernières semaines
+         </span>
+        </div>
+        <div class="field"><label for="progress-window">Période du graphique</label><select id="progress-window"><option value="4">4 semaines</option><option value="8">8 semaines</option><option value="12">12 semaines</option></select></div><div class="chart-area" id="progress-chart">
+        </div>
+        <div class="notice">
+         Les kilomètres et le temps donnent un repère, mais les sensations, la régularité et la récupération comptent tout autant.
+        </div>
+       </div>
+       <div class="panel">
+        <div class="panel-head">
+         <h2>
+          Mon récapitulatif
+         </h2>
+         <span class="chip">
+          7 derniers jours
+         </span>
+        </div>
+        <div class="progress-summary" id="progress-summary">
+        </div>
+        <div class="empty-note history-empty" id="history-empty">
+         Tes sorties enregistrées apparaîtront ici. Tu peux valider une séance ou ajouter une sortie libre.
+        </div>
+       </div>
+      </div>
+      <div class="panel activity-hub-link">
+       <div class="panel-head">
+        <div>
+         <h2>Toutes mes activités</h2>
+         <p class="panel-subtitle">Retrouve chaque sortie dans un espace dédié, avec ses mesures et son ressenti.</p>
+        </div>
+        <span class="chip" id="history-count">0 activité</span>
+       </div>
+       <button class="btn outline" data-page="activites" type="button">Voir mes activités</button>
+      </div>
+      <p class="notice">
+       L’historique s’appuie sur les sorties enregistrées dans ton compte Rythélo.
+      </p>
+     </section>
+     <section class="page" id="page-activites">
+      <div class="page-heading">
+       <div>
+        <h1>Mes activités</h1>
+        <p class="subheading">Toutes tes sorties au même endroit, avec les données que tu as choisi de renseigner.</p>
+       </div>
+       <button class="btn" data-add-activity type="button">Ajouter une sortie</button>
+      </div>
+      <div class="activity-toolbar">
+       <div class="activity-period-note" id="activities-period-note">Historique visible : 1 mois avec l'offre gratuite.</div>
+       <span class="chip" id="activities-count">0 activité</span>
+      </div>
+      <div class="activity-filters field"><label for="activities-filter">Rechercher dans mes sorties</label><input type="search" id="activities-filter" placeholder="Nom de la sortie, pratique ou note"></div>
+      <div id="activities-list" class="activity-card-list"></div>
+      <div id="activities-locked-note" class="locked-history-note" hidden></div>
+      <p class="notice">Les mesures facultatives dépendent des capteurs et des données disponibles. Une valeur absente n'empêche jamais d'enregistrer une sortie.</p>
+     </section>
+     <section class="page" id="page-calendrier"><div class="page-heading"><div><h1>Mon calendrier</h1><p class="subheading">Place tes séances aux jours qui te conviennent et retrouve tes sorties réalisées.</p></div><div class="form-actions"><button class="btn" data-add-activity>Ajouter une sortie</button><button class="btn outline" data-add-goal>Ajouter un objectif</button></div></div>       <section class="panel premium-panel" id="premium-calendar" aria-labelledby="calendar-range">
+        <div class="panel-head"><div><h2 id="calendar-heading">Planning de la semaine</h2><p class="panel-subtitle" id="calendar-subtitle">Place les séances de ton cycle.</p></div><button class="btn outline small" id="export-calendar" type="button" disabled>Exporter en .ics</button></div>
+        <div class="calendar-empty" id="calendar-empty" hidden><p id="calendar-empty-text"></p><button class="btn outline small" data-page="builder" type="button" id="calendar-create">Créer un programme</button></div>
+        <div id="calendar-content" class="calendar-content" hidden>
+         <div>
+          <div class="calendar-toolbar">
+           <h3 id="calendar-range"></h3>
+           <div><button class="btn outline small" id="calendar-mode" type="button">Vue mois</button><button class="btn outline small" id="calendar-prev" type="button" aria-label="Période précédente">Précédente</button><button class="btn outline small" id="calendar-next" type="button" aria-label="Période suivante">Suivante</button></div>
+          </div>
+          <div class="calendar-grid" id="calendar-grid"></div>
+         </div>
+         <form id="calendar-form" class="calendar-form">
+          <h3>Placer une séance</h3>
+          <div class="field"><label for="calendar-session">Séance à planifier</label><select id="calendar-session" required></select></div>
+          <div class="field"><label for="calendar-date">Date de la sortie</label><input id="calendar-date" type="date" required></div>
+          <div class="form-actions"><button class="btn" id="calendar-save" type="submit">Enregistrer</button><button class="btn plain small" id="calendar-remove" type="button" hidden>Retirer du calendrier</button></div>
+          <p id="calendar-status" class="tool-status" role="status"></p>
+         </form>
+        </div>
+       </section>
+
+</section>
+     <section class="page" id="page-premium">
+      <div class="premium-hero">
+       <div>
+        <p class="hero-label">Rythélo Premium</p>
+        <h1>Tes outils d’entraînement</h1>
+        <p>Organise tes séances, suis les intervalles en direct et compare tes sorties sur les périodes qui t’intéressent.</p>
+        <p id="premium-status" class="premium-status" role="status" hidden></p>
+       </div>
+       <div class="premium-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>
+      <section id="preview-controls" class="panel" hidden><h2>Essai privé des outils</h2><p id="preview-copy"></p><button class="btn outline" id="toggle-preview" type="button"></button></section>
+      <div id="premium-intro" hidden>
+       <div class="premium-grid">
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">▦</span><h2>Export du calendrier</h2><p>Emporte ton planning dans ton agenda avec un fichier .ics. La planification dans Rythélo est gratuite.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">≋</span><h2>Comparaison</h2><p>Choisis deux périodes et retrouve leurs écarts de distance, de temps, de volume et de vitesse.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">◷</span><h2>Mode séance</h2><p>Le minuteur déroule tes blocs et tes récupérations dans l’ordre, avec pause et passage à l’étape suivante.</p></article>
+       </div>
+       <section class="panel pricing-card" id="premium-offer">
+        <div><h2>Offre Premium</h2><div class="price" id="premium-example-price">4,99 € <small>par mois</small></div><p id="billing-notice">Tarif envisagé. Les abonnements ne sont pas encore ouverts.</p></div>
+        <ul><li>Outils d’entraînement</li><li>Nouveaux cycles et jusqu’à 10 objectifs</li><li>Historique de 12 mois et exports</li></ul>
+        <button class="btn" id="activate-premium" type="button" disabled>Abonnements à venir</button>
+       </section>
+      </div>
+      <section id="premium-workspace" class="premium-workspace" aria-label="Outils Premium" hidden>
+       <div class="premium-tabs" role="tablist" aria-label="Outils Premium">
+
+        <button id="tab-compare" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="premium-compare" data-premium-tab="compare">Comparaison</button>
+        <button id="tab-timer" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="premium-timer" data-premium-tab="timer">Mode séance</button>
+       </div>
+
+       <section class="panel premium-panel" id="premium-compare" role="tabpanel" aria-labelledby="tab-compare" hidden>
+        <div class="panel-head"><div><h2>Comparer deux périodes</h2><p class="panel-subtitle">Mesure l’évolution sur tes sorties enregistrées.</p></div></div>
+        <form id="comparison-form" class="comparison-form">
+         <div class="comparison-dates">
+          <fieldset><legend>Période A</legend><div class="form-grid"><div class="field"><label for="compare-a-start">Du</label><input id="compare-a-start" type="date" required></div><div class="field"><label for="compare-a-end">Au</label><input id="compare-a-end" type="date" required></div></div></fieldset>
+          <fieldset><legend>Période B</legend><div class="form-grid"><div class="field"><label for="compare-b-start">Du</label><input id="compare-b-start" type="date" required></div><div class="field"><label for="compare-b-end">Au</label><input id="compare-b-end" type="date" required></div></div></fieldset>
+         </div>
+         <div class="form-actions">
+          <div class="field"><label for="compare-discipline">Pratique</label><select id="compare-discipline"><option value="">Toutes</option><option value="route">Route</option><option value="vtt">VTT</option><option value="gravel">Gravel</option><option value="urbain">Urbain</option><option value="loisir">Loisir</option></select></div>
+          <button class="btn" type="submit">Comparer</button>
+         </div>
+        </form>
+        <p id="comparison-status" class="tool-status" role="status"></p>
+        <div id="comparison-results" class="comparison-results"></div>
+        <details class="extra-metrics"><summary>Moyennes des 12 derniers mois</summary><div id="premium-metrics-summary" class="premium-metrics-grid"></div><p id="premium-metrics-note" class="notice"></p></details>
+       </section>
+
+       <section class="panel premium-panel" id="premium-timer" role="tabpanel" aria-labelledby="tab-timer" hidden>
+        <div class="panel-head"><div><h2>Mode séance</h2><p class="panel-subtitle">Lance le minuteur pour suivre les blocs et les récupérations.</p></div></div>
+        <div class="empty-note" id="timer-empty" hidden>Crée un programme pour lancer le minuteur d’une séance.</div>
+        <div id="timer-content" class="timer-content" hidden>
+         <div class="field"><label for="timer-session">Séance à suivre</label><select id="timer-session"></select></div>
+         <div class="timer-board" id="timer-board">
+          <div class="timer-face" id="timer-face"><span id="timer-clock" aria-label="Temps restant">0:00</span><span>Temps restant</span></div>
+          <div class="timer-summary"><p class="timer-phase" id="timer-phase" aria-live="polite"></p><h3 id="timer-step"></h3><div class="chips" id="timer-chips"></div><p id="timer-detail"></p><p id="timer-next-label"></p></div>
+         </div>
+         <div class="form-actions timer-actions"><button class="btn" id="timer-toggle" type="button">Démarrer</button><button class="btn outline" id="timer-skip" type="button">Passer l’étape</button><button class="text-link" id="timer-reset" type="button">Recommencer</button></div>
+        </div>
+       </section>
+      </section>
+      <button class="btn outline" id="manage-billing" type="button" hidden>Gérer mon abonnement</button>
+     </section>
+     <section class="page" id="page-profil">
+      <div class="page-heading">
+       <div>
+        <h1>
+         Mon profil
+        </h1>
+        <p class="subheading">
+         Gère les préférences utilisées pour préparer tes programmes.
+        </p>
+       </div>
+      </div>
+      <div class="profile-layout">
+       <div class="panel profile-card">
+        <h2>
+         Mes préférences
+        </h2>
+        <form id="profile-form">
+         <div class="profile-account-row"><div><span>Adresse e-mail du compte</span><br><strong id="profile-email">—</strong></div><span>Compte Rythélo</span></div>
+         <div class="field">
+          <label for="first-name">
+           Prénom ou pseudo
+          </label>
+          <input id="first-name" maxlength="24" placeholder="Ton prénom ou pseudo" required/>
+         </div>
+         <div class="field">
+          <label for="profile-discipline">Ma pratique</label>
+          <select id="profile-discipline"><option value="route">Route</option><option value="vtt">VTT</option><option value="gravel">Gravel</option><option value="urbain">Vélo urbain</option><option value="loisir">Loisir / polyvalent</option></select>
+         </div>
+         <div class="field">
+          <label for="profile-level">
+           Mon expérience
+          </label>
+          <select id="profile-level">
+           <option value="debutant">
+            Je débute
+           </option>
+           <option value="occasionnel">
+            De temps en temps
+           </option>
+           <option value="regulier">
+            Régulièrement
+           </option>
+           <option value="tres_regulier">
+            Tout le temps
+           </option>
+          </select>
+         </div>
+         <div class="field">
+          <label for="profile-frequency">Mes créneaux par semaine</label>
+          <select id="profile-frequency"><option value="1">1 créneau</option><option value="2">2 créneaux</option><option value="3">3 créneaux</option><option value="4">4 créneaux</option><option value="5">5 créneaux</option><option value="6">6 créneaux</option><option value="7">7 créneaux</option></select>
+         </div>
+         <div class="field">
+          <label for="profile-duration-select">Durée habituelle</label>
+          <select id="profile-duration-select"><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option><option value="90">1 h 30</option><option value="120">2 h</option><option value="150">2 h 30</option><option value="180">3 h</option><option value="210">Plus de 3 h</option></select>
+         </div>
+         <div class="field">
+          <label for="profile-availability">Mes disponibilités</label>
+          <select id="profile-availability"><option value="week">Plutôt en semaine</option><option value="weekend">Plutôt le week-end</option><option value="flex">Variable, je m'organise librement</option></select>
+         </div>
+         <div class="field">
+          <label for="profile-goal">Mon objectif</label>
+          <select id="profile-goal">
+           <option value="general">
+            Progresser de façon générale
+           </option>
+           <option value="maintien">
+            Me maintenir en forme
+           </option>
+           <option value="endurance">
+            Développer mon endurance
+           </option>
+           <option value="regularite">
+            Rouler plus régulièrement
+           </option>
+           <option value="technique">
+            Améliorer mon aisance à vélo
+           </option>
+           <option value="longues-sorties">
+            Être à l'aise sur les sorties longues
+           </option>
+          </select>
+         </div>
+         <div class="field"><label for="profile-place">Où je roule</label><select id="profile-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>         <div class="field-grid"><div class="field"><label for="profile-reference">Sortie récente de référence (min, facultatif)</label><input id="profile-reference" type="number" min="15" max="360"></div><div class="field"><label for="profile-speed">Vitesse de référence (km/h, facultatif)</label><input id="profile-speed" type="number" min="5" max="60" step="0.1"></div></div>
+         <p><button type="button" class="text-link" data-page="objectifs">Modifier mes objectifs</button></p>
+         <label class="physio-choice"><input type="checkbox" id="profile-physio"> <span>J’accepte que Rythélo conserve mes mesures facultatives de fréquence cardiaque et de calories. Je peux retirer mon accord ici.</span></label>
+         <button class="btn" type="submit">
+          Enregistrer les changements
+         </button>
+        </form>
+       </div>
+       <div class="panel profile-card">
+        <h2>
+         Mon compte
+        </h2>
+        <div class="strava-card">
+         <h3>Activités Strava</h3>
+         <p id="strava-status" role="status">Lecture de la configuration…</p>
+         <div class="form-actions"><button class="btn outline" id="strava-connect" hidden>Connecter Strava</button><button class="btn outline" id="strava-view" hidden>Consulter mes sorties Strava</button><button class="btn plain small" id="strava-disconnect" hidden>Déconnecter Strava</button></div><p id="strava-last"></p><div id="strava-activities" aria-live="polite"></div>
+        </div>
+        <div class="summary-line">
+         <span>
+          Formule actuelle
+         </span>
+         <strong id="profile-tier">
+          Gratuite
+         </strong>
+        </div>
+        <div class="summary-line spaced-top">
+         <span>
+          Nombre de séances par semaine
+         </span>
+         <strong id="profile-frequency-summary">
+          3
+         </strong>
+        </div>
+        <div class="summary-line spaced-top">
+         <span>
+          Durée habituelle
+         </span>
+         <strong id="profile-duration-summary">
+          45 min
+         </strong>
+        </div>
+        <button class="btn secondary full-width offer-button">
+         Voir les offres
+        </button>
+        <p class="profile-privacy-note"><span id="storage-explained"></span> <a href="/confidentialite">Consulter la confidentialité</a></p>
+        <div class="backup-actions" id="legacy-import-box" hidden><h3>Reprendre mon historique V13</h3><p>Une sauvegarde locale liée à ton adresse a été trouvée sur ce navigateur.</p><button class="btn outline small" id="legacy-import" type="button">Importer mes anciennes données</button></div>
+        <div class="backup-actions">
+         <h3>Mes sauvegardes</h3>
+         <p>Garde une copie de tes programmes et de tes sorties pour les transférer ou les restaurer plus tard.</p>
+         <div class="backup-buttons">
+          <button class="btn outline small" id="backup-export" type="button">Télécharger une sauvegarde</button>
+          <button class="btn outline small" id="backup-import-trigger" type="button">Restaurer une sauvegarde</button>
+         </div>
+         <input id="backup-import-file" type="file" accept="application/json,.json" hidden />
+        </div>
+        <div class="danger-zone">
+         <h3>Supprimer mon compte Rythélo</h3>
+         <p>La suppression retire ton profil, tes programmes, tes objectifs et ton historique de Rythélo.</p>
+         <button class="btn outline small" id="reset-data" type="button">Supprimer mon compte</button>
+        </div>
+       </div>
+      </div>
+     </section>
+    </div>
+   </main>
+   <nav class="mobile-nav" aria-label="Navigation rapide">
+    <button type="button" data-page="dashboard" class="nav-item active">Accueil</button>
+    <button type="button" data-page="programme" class="nav-item">Programme</button>
+    <button type="button" data-page="activites" class="nav-item">Activités</button>
+    <button type="button" data-page="calendrier" class="nav-item">Calendrier</button>
+   </nav>
+  </div>
+  <div aria-busy="false" aria-live="polite" class="loading-overlay" id="loading-overlay">
+   <div class="loading-card">
+    <div aria-hidden="true" class="loading-spinner">
+    </div>
+    <h2>
+     Construction de ton programme
+    </h2>
+    <p id="loading-message">
+     Analyse de tes préférences...
+    </p>
+    <div class="loading-progress">
+     <span>
+     </span>
+    </div>
+    <small>
+     La proposition est une base de travail : elle doit rester confortable et adaptée à tes sensations.
+    </small>
+   </div>
+  </div>
+  <div aria-live="polite" class="toast" id="toast" role="status">
+  </div>
+  <div class="modal-backdrop" id="activity-modal-backdrop">
+   <div class="modal activity-modal" role="dialog" aria-modal="true" aria-labelledby="activity-modal-title">
+    <h2 id="activity-modal-title">Ajouter une sortie</h2>
+    <p id="activity-modal-intro">Renseigne les données de ta sortie. La vitesse moyenne sera calculée automatiquement.</p>
+    <form id="activity-form">
+     <div class="activity-form-grid">
+      <div class="field full">
+       <label for="activity-session">Séance du programme (facultatif)</label>
+       <select id="activity-session"><option value="">Sortie libre, non liée au programme</option></select>
+      </div>
+      <div class="field">
+       <label for="activity-title">Nom de la sortie</label>
+       <input id="activity-title" maxlength="70" value="Sortie vélo" required>
+      </div>
+      <div class="field">
+       <label for="activity-date">Date</label>
+       <input id="activity-date" type="date" required>
+      </div>
+      <div class="field">
+       <label for="activity-distance">Distance (km, facultatif)</label>
+       <input id="activity-distance" type="number" min="0.1" max="1000" step="0.1" placeholder="Ex. 32,5">
+      </div>
+      <div class="field">
+       <label>Temps réalisé</label>
+       <div class="duration-fields">
+        <div class="field"><input id="activity-hours" type="number" min="0" max="24" step="1" value="1" placeholder="h" aria-label="Heures"></div>
+        <div class="field"><input id="activity-minutes" type="number" min="0" max="59" step="1" value="0" placeholder="min" aria-label="Minutes"></div>
+       </div>
+       <small>Heures puis minutes.</small>
+      </div>
+      <div class="field"><label for="activity-discipline">Type de sortie</label><select id="activity-discipline"><option value="route">Route</option><option value="gravel">Gravel</option><option value="vtt">VTT</option><option value="urbain">Vélo urbain</option><option value="loisir">Loisir</option></select></div>
+      <div class="field">
+       <label for="activity-feeling">Comment t'es-tu senti ?</label>
+       <select id="activity-feeling">
+        <option value="confortable">Confortable</option>
+        <option value="facile">Très facile</option>
+        <option value="difficile">Plus difficile que prévu</option>
+        <option value="fatigue">Fatigué(e) après la sortie</option>
+       </select>
+      </div>
+      <div class="field">
+       <label for="activity-terrain">Type de parcours</label>
+       <select id="activity-terrain"><option value="unknown">Non précisé</option><option value="flat">Plutôt plat</option><option value="rolling">Vallonné</option><option value="hilly">Montagneux</option><option value="indoor">Home trainer</option></select>
+      </div>
+      <div class="field">
+       <label for="activity-conditions">Conditions de la sortie</label>
+       <select id="activity-conditions"><option value="unknown">Non précisées</option><option value="normal">Habituelles pour ce terrain</option><option value="affected">Vent, arrêts ou conditions inhabituelles</option></select>
+      </div>
+      <details id="activity-extra" class="field full activity-extra"><summary>Données du compteur (facultatif)</summary><div class="activity-form-grid">
+      <div class="field" data-physio hidden>
+       <label for="activity-bpm">Fréquence cardiaque moyenne (bpm)</label>
+       <input id="activity-bpm" type="number" min="30" max="240" step="1" placeholder="Ex. : 142">
+      </div>
+      <div class="field">
+       <label for="activity-cadence">Cadence moyenne (tr/min)</label>
+       <input id="activity-cadence" type="number" min="20" max="220" step="1" placeholder="Ex. : 82">
+      </div>
+      <div class="field">
+       <label for="activity-elevation">Dénivelé positif (m)</label>
+       <input id="activity-elevation" type="number" min="0" max="30000" step="1" placeholder="Ex. : 450">
+      </div>
+      <div class="field">
+       <label for="activity-power">Puissance moyenne (W)</label>
+       <input id="activity-power" type="number" min="0" max="2500" step="1" placeholder="Ex. : 135">
+      </div>
+      <div class="field" data-physio hidden>
+       <label for="activity-calories">Calories indiquées (kcal)</label>
+       <input id="activity-calories" type="number" min="0" max="20000" step="1" placeholder="Ex. : 520">
+      </div>
+      </div></details>
+      <div class="field full">
+       <label for="activity-notes">Notes personnelles (facultatif)</label>
+       <textarea id="activity-notes" maxlength="500" placeholder="Météo, parcours, sensations, point à retenir…"></textarea>
+      </div>
+     </div>
+     <p class="notice" id="activity-speed-preview">Vitesse moyenne calculée sur le temps renseigné · —</p>
+     <p class="notice">La comparaison utilise au moins trois sorties de terrain et de durée proches, dans des conditions habituelles.</p>
+     <div class="modal-actions">
+      <button class="btn outline" id="activity-cancel" type="button">Annuler</button>
+      <button class="btn" type="submit">Enregistrer la sortie</button>
+     </div>
+    </form>
+   </div>
+  </div>
+  <div class="modal-backdrop" id="goal-modal-backdrop">
+   <div class="modal activity-modal" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title">
+    <h2 id="goal-modal-title">Ajouter un objectif</h2>
+    <p>Choisis un objectif mesurable et une échéance facultative. Les activités enregistrées feront progresser son suivi.</p>
+    <p class="notice" id="linked-goal-tip" hidden>Pour modifier le cap chiffré du cycle, ouvre Mon programme et choisis Ajuster mon cap.</p>
+    <form id="goal-form">
+     <div class="activity-form-grid">
+      <div class="field full">
+       <label for="goal-title">Nom de l'objectif</label>
+       <input id="goal-title" maxlength="70" placeholder="Ex. : Préparer une randonnée de 80 km" required>
+      </div>
+      <div class="field">
+       <label for="goal-type">Ce que je souhaite suivre</label>
+       <select id="goal-type">
+        <option value="distance">Kilomètres cumulés sur la période</option><option value="single">Distance sur une seule sortie</option><option value="event">Préparer un événement</option><option value="free">Progresser ou garder la forme</option>
+        <option value="hours">Temps à vélo (heures)</option>
+        <option value="activities">Nombre de sorties</option>
+       </select>
+      </div>
+      <div class="field">
+       <label for="goal-target">Objectif à atteindre</label>
+       <input id="goal-target" type="number" min="1" max="100000" step="0.1" placeholder="Ex. : 80" required>
+      </div>
+      <div class="field full">
+       <label for="goal-deadline">Échéance (facultatif)</label>
+       <input id="goal-deadline" type="date">
+      </div>
+     </div>
+     <div class="modal-actions">
+      <button class="btn outline" id="goal-cancel" type="button">Annuler</button>
+      <button class="btn" type="submit">Enregistrer l'objectif</button>
+     </div>
+    </form>
+   </div>
+  </div>
+  <dialog id="link-ride-dialog" class="target-dialog" aria-labelledby="link-ride-title"><form id="link-ride-form">
+   <h2 id="link-ride-title">Associer une sortie existante</h2><p id="link-ride-session"></p>
+   <div class="field"><label for="link-ride-choice">Sortie enregistrée dans mon carnet</label><select id="link-ride-choice" required></select></div>
+   <p>Cette sortie validera la séance. Tu pourras corriger l’association dans Mes activités.</p>
+   <div class="form-actions"><button class="btn outline" id="link-ride-cancel" type="button">Annuler</button><button class="btn" type="submit">Confirmer l’association</button></div>
+  </form></dialog>
+  <dialog id="target-dialog" class="target-dialog" aria-labelledby="target-dialog-title">
+   <form id="target-form">
+    <h2 id="target-dialog-title">Ajuster mon cap</h2>
+    <p>Tes séances et tes sorties enregistrées restent disponibles.</p>
+    <div class="field"><label for="new-target" id="new-target-label">Nouveau cap</label><input id="new-target" type="number" required></div>
+    <p id="target-error" role="alert"></p>
+    <div class="modal-actions"><button class="btn outline" id="target-cancel" type="button">Annuler</button><button class="btn" type="submit">Enregistrer</button></div>
+   </form>
+  </dialog>
+  <div class="modal-backdrop" id="modal-backdrop">
+   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title">
+     À propos
+    </h2>
+    <p id="modal-text">
+    </p>
+    <div class="modal-actions">
+     <button class="btn outline" id="modal-close">
+      Fermer
+     </button>
+     <button class="btn" id="modal-confirm">
+      Confirmer
+     </button>
+    </div>
+   </div>
+  </div>
+  <script type="module" src="/script.js"></script>
+
+ </body>
+</html>

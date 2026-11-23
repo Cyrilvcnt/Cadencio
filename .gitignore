@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.dev.vars
+.env
+.wrangler/
+.local-data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+rythelo-utilisateurs-*.csv
+
+dist-source.zip

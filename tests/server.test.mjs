@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {createHmac} from "node:crypto";
+import {createHandler} from "../server/index.js";
+import {localDatabase} from "../scripts/local-db.mjs";
+
+const origin = "http://127.0.0.1:4173";
+
+function harness(extra = {}) {
+  const DB = localDatabase();
+  const env = {DB, LOCAL_PREVIEW: true, ...extra};
+  const run = createHandler(() => null);
+  const request = (path, {method = "GET", body, cookie, headers = {}} = {}) => run(new Request(origin + path, {
+    method, body: typeof body === "object" ? JSON.stringify(body) : body,
+    headers: {Origin: origin, ...(body ? {"Content-Type": "application/json"} : {}), ...(cookie ? {Cookie: cookie} : {}), ...headers}
+  }), env);
+  return {DB, request};
+}
+async function login(app, email) {
+  const request = await app.request("/api/auth/link", {method: "POST", body: {email}});
+  assert.equal(request.status, 200);
+  const link = new URL((await request.json()).localLink);
+  const code = link.searchParams.get("code");
+  const verification = await app.request("/auth/verification", {method: "POST", body: "code=" + code});
+  assert.equal(verification.status, 303);
+  const session = verification.headers.get("set-cookie");
+  assert.match(session, /HttpOnly; SameSite=Lax/);
+  return {cookie: session.split(";")[0], code};
+}
+async function account(app, cookie) {
+  const response = await app.request("/api/account", {cookie});
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+test("one-time authentication, account isolation, conflict detection and deletion", async () => {
+  const app = harness();
+  assert.equal((await app.request("/api/account")).status, 401);
+  const alice = await login(app, "alice@example.test");
+  const bob = await login(app, "bob@example.test");
+  assert.equal((await app.request("/auth/verification", {method: "POST", body: "code=" + alice.code})).status, 400);
+  let a = await account(app, alice.cookie);
+  assert.notEqual(a.user.id, (await account(app, bob.cookie)).user.id);
+  a.data.profile = {...a.data.profile, name: "Alice", onboardingComplete: true};
+  const campaign = {source: "google", campaign: "recherche_velo"};
+  const initial = {revision: a.revision, data: a.data, campaign};
+  assert.equal((await app.request("/api/campaign/visit", {method: "POST", body: campaign})).status, 200);
+  assert.equal((await app.request("/api/account", {method: "PUT", cookie: alice.cookie, body: initial, headers: {Origin: "https://example.test"}})).status, 403);
+  assert.equal((await app.request("/api/account", {method: "PUT", cookie: alice.cookie, body: initial})).status, 200);
+  assert.equal((await app.request("/api/account", {method: "PUT", cookie: alice.cookie, body: initial})).status, 409);
+  assert.equal((await account(app, bob.cookie)).data.profile.name, "");
+  const count = await app.DB.prepare("SELECT visits,onboardings FROM campaign_daily").first();
+  assert.deepEqual({...count}, {visits: 1, onboardings: 1});
+  const newDevice = await login(app, "alice@example.test");
+  a = await account(app, newDevice.cookie);
+  assert.equal(a.data.profile.name, "Alice");
+  const planRequest = {revision: a.revision, profile: {goalMode: "target", targetType: "duration", targetValue: 180}};
+  const created = await app.request("/api/plan", {method: "POST", cookie: alice.cookie, body: planRequest});
+  assert.equal(created.status, 200);
+  a = await created.json();
+  assert.equal(a.data.plan.readiness.status, "out");
+  assert.equal((await app.request("/api/plan", {method: "POST", cookie: alice.cookie, body: {...planRequest, revision: a.revision}})).status, 403);
+  const revised = await app.request("/api/plan", {method: "PATCH", cookie: alice.cookie, body: {revision: a.revision, value: 30}});
+  assert.equal(revised.status, 200);
+  const updated = await revised.json();
+  assert.equal(updated.data.plan.id, a.data.plan.id);
+  assert.equal(updated.data.plan.readiness.status, "possible");
+  assert.equal((await app.request("/api/billing/checkout", {method: "POST", cookie: alice.cookie})).status, 503);
+  assert.equal((await app.request("/api/account", {method: "DELETE", cookie: alice.cookie})).status, 200);
+  assert.equal((await app.request("/api/account", {cookie: newDevice.cookie})).status, 401);
+  assert.equal((await app.DB.prepare("SELECT COUNT(*) AS total FROM training_accounts").first()).total, 1);
+});
+
+test("Stripe sandbox only unlocks a verified subscription for the right account", async () => {
+  const secret = "whsec_local_test";
+  const app = harness({BILLING_MODE: "test", STRIPE_SECRET_KEY: "sk_test_development", STRIPE_WEBHOOK_SECRET: secret,
+    STRIPE_PRICE_ID: "price_123", SITE_ORIGIN: "https://rythelo.example.test"});
+  const user = await login(app, "test@example.test");
+  const owner = await account(app, user.cookie);
+  assert.equal(owner.billingMode, "test");
+  assert.equal(owner.data.premium, false);
+  const type = "customer.subscription.updated";
+  const body = JSON.stringify({type, livemode: false, data: {object: {id: "sub_Sandbox"}}});
+  const stamp = Math.floor(Date.now() / 1000);
+  const sign = value => "t=" + stamp + ",v1=" + createHmac("sha256", secret).update(stamp + "." + value).digest("hex");
+  const previousFetch = globalThis.fetch;
+  let status = "active";
+  let numberOfCheckouts = 0;
+  globalThis.fetch = async (url, options) => {
+    if (url === "https://api.stripe.com/v1/checkout/sessions") {
+      numberOfCheckouts += 1;
+      assert.match(options.headers["Idempotency-Key"], /^rythelo-/);
+      assert.ok(Number(options.body.get("expires_at")) > stamp);
+      return Response.json({url: "https://checkout.stripe.com/c/pay/cs_test_sandbox"});
+    }
+    assert.equal(url, "https://api.stripe.com/v1/subscriptions/sub_Sandbox");
+    return Response.json({status, livemode: false, customer: "cus_Sandbox", metadata: {rythelo_user: owner.user.id, rythelo_app: "v14"},
+      items: {data: [{price: {id: "price_123"}}]}});
+  };
+  try {
+    const checkout = () => app.request("/api/billing/checkout", {method: "POST", cookie: user.cookie});
+    const first = await checkout();
+    const second = await checkout();
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.deepEqual(await first.json(), await second.json());
+    assert.equal(numberOfCheckouts, 1);
+    const wrong = await app.request("/api/stripe/webhook", {method: "POST", body, headers: {"Stripe-Signature": sign("other")}});
+    assert.equal(wrong.status, 400);
+    const webhook = () => app.request("/api/stripe/webhook", {method: "POST", body, headers: {"Stripe-Signature": sign(body)}});
+    assert.equal((await webhook()).status, 200);
+    assert.equal((await webhook()).status, 200);
+    assert.equal((await account(app, user.cookie)).data.premium, true);
+    status = "canceled";
+    assert.equal((await webhook()).status, 200);
+    assert.equal((await account(app, user.cookie)).data.premium, false);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("free calendar edits persist per account and reject stale revisions and unknown sessions", async () => {
+  const app = harness({PREMIUM_PREVIEW: "1"});
+  const user = await login(app, "planning@example.test");
+  const other = await login(app, "other-planning@example.test");
+  let data = await account(app, user.cookie);
+  assert.equal(data.premiumPreview, false);
+  assert.equal(data.previewAvailable, true);
+  assert.equal(data.billingMode, "off");
+  data.data.profile = {...data.data.profile, name: "Planification", onboardingComplete: true};
+  let result = await app.request("/api/account", {method: "PUT", cookie: user.cookie, body: {revision: data.revision, data: data.data}});
+  assert.equal(result.status, 200);
+  data = await result.json();
+  result = await app.request("/api/plan", {method: "POST", cookie: user.cookie, body: {revision: data.revision, profile: {generalGoal: "technique"}}});
+  assert.equal(result.status, 200);
+  data = await result.json();
+  const sessionId = data.data.plan.weeks[0].sessions[0].id;
+  const date = data.data.plan.startDate;
+  const edit = {revision: data.revision, sessionId, date};
+  const update = body => app.request("/api/calendar", {method: "PATCH", cookie: user.cookie, body});
+  assert.equal((await update({...edit, date: "2099-01-01"})).status, 422);
+  assert.equal((await update(edit)).status, 200);
+  assert.equal((await update(edit)).status, 409);
+  assert.equal((await account(app, user.cookie)).data.schedule[sessionId], date);
+  assert.deepEqual((await account(app, other.cookie)).data.schedule, {});
+  data = await account(app, user.cookie);
+  const direct = await app.request("/api/account", {method: "PUT", cookie: user.cookie,
+    body: {revision: data.revision, data: {...data.data, schedule: {}}}});
+  assert.equal(direct.status, 200);
+  assert.equal((await account(app, user.cookie)).data.schedule[sessionId], date);
+  data = await account(app, user.cookie);
+  assert.equal((await update({revision: data.revision, sessionId, date: null})).status, 200);
+  const free = harness();
+  const signedIn = await login(free, "free-planning@example.test");
+  assert.equal((await free.request("/api/calendar", {method: "PATCH", cookie: signedIn.cookie, body: {revision: 0, sessionId, date}})).status, 404);
+});
+
+test("a verified password, recovery link and new session preserve an existing training account", async () => {
+  const app=harness({PREMIUM_PREVIEW:"1"});
+  const email="carnet@example.test";
+  const password="Premier mot de passe local";
+  const mail=async purpose=>{
+    const res=await app.request("/api/auth/link",{method:"POST",body:{email,password,purpose}});
+    assert.equal(res.status,200);
+    return new URL((await res.json()).localLink).searchParams.get("code");
+  };
+  const passwordSignIn=pass=>app.request("/api/auth/password",{method:"POST",body:{email,password:pass}});
+  const verify=(code,pass)=>app.request("/auth/verification",{method:"POST",body:new URLSearchParams({code,password:pass}).toString()});
+  let code=await mail("register");
+  assert.equal((await passwordSignIn(password)).status,401);
+  assert.equal((await verify(code,"Mot choisi ailleurs")).status,400);
+  let res=await verify(code,password);
+  assert.equal(res.status,303);
+  let cookie=res.headers.get("set-cookie").split(";")[0];
+  let a=await account(app,cookie);
+  const id=a.user.id;
+  assert.equal(a.data.premium,false);
+  assert.equal(a.previewAvailable,true);
+  assert.equal((await app.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(id).first()).password_hash.startsWith("pbkdf2-sha512$210000$"),true);
+  a.data.profile={...a.data.profile,name:"Lou",onboardingComplete:true};
+  assert.equal((await app.request("/api/account",{method:"PUT",cookie,body:{data:a.data,revision:a.revision}})).status,200);
+  assert.equal((await (await app.request("/api/preview",{method:"POST",cookie,body:{enabled:true}})).json()).premiumPreview,true);
+  assert.equal((await (await app.request("/api/preview",{method:"POST",cookie,body:{enabled:false}})).json()).data.premium,false);
+  await app.request("/api/preview",{method:"POST",cookie,body:{enabled:true}});
+  await app.request("/api/auth/logout",{method:"POST",cookie});
+  assert.equal((await app.request("/api/account",{cookie})).status,401);
+  res=await passwordSignIn(password);
+  cookie=res.headers.get("set-cookie").split(";")[0];
+  a=await account(app,cookie);
+  assert.equal(a.data.premium,false);assert.equal(a.user.id,id);assert.equal(a.data.profile.name,"Lou");
+  code=await mail("reset");
+  assert.equal((await verify(code,"Un second mot de passe")).status,303);
+  assert.equal((await passwordSignIn(password)).status,401);
+  assert.equal((await app.request("/api/account",{cookie})).status,401);
+  assert.equal((await passwordSignIn("Un second mot de passe")).status,200);
+  assert.equal((await verify(code,"Encore un mot de passe")).status,400);
+  await app.DB.prepare("INSERT INTO subscriptions(id,user_id,customer_id,livemode,status,synced_at) VALUES (?,?,?,1,'active',1)").bind("sub_real_fixture",id,"cust_fixture").run();
+  res=await passwordSignIn("Un second mot de passe");
+  a=await account(app,res.headers.get("set-cookie").split(";")[0]);
+  assert.equal(a.data.premium,true);assert.equal(a.previewAvailable,false);assert.equal(a.premiumPreview,false);
+});
+
+test("the protected administrator export contains account data without passwords or private notes", async () => {
+  const secret = "administration-export-secret-long-123456789";
+  const app = harness({ADMIN_EXPORT_SECRET: secret, PUBLIC_ADSENSE_ENABLED: "1",
+    PUBLIC_ADSENSE_CLIENT: "ca-pub-1234567890123456", PUBLIC_ADSENSE_SLOT: "9876543210"});
+  const user = await login(app, "export@example.test");
+  let data = await account(app, user.cookie);
+  assert.deepEqual(data.adsense, {client:"ca-pub-1234567890123456", slot:"9876543210"});
+  data.data.profile = {...data.data.profile, name:"Élodie", discipline:"gravel", level:"regulier", onboardingComplete:true};
+  data.data.completed = [{id:"private-ride", title:"Sortie personnelle", date:"2026-11-20T12:00:00Z",
+    duration:60, distance:20, feeling:"confortable", notes:"Note privée à exclure"}];
+  const update = await app.request("/api/account", {method:"PUT", cookie:user.cookie,
+    body:{revision:data.revision, data:data.data}});
+  assert.equal(update.status, 200);
+  assert.equal((await app.request("/api/admin/users.csv")).status, 401);
+  const exportFile = await app.request("/api/admin/users.csv", {headers:{Authorization:"Bearer " + secret}});
+  assert.equal(exportFile.status, 200);
+  assert.match(exportFile.headers.get("content-disposition"), /rythelo-utilisateurs-/);
+  const csv = await exportFile.text();
+  assert.match(csv, /export@example\.test/);
+  assert.match(csv, /Élodie/);
+  assert.match(csv, /gravel/);
+  assert.doesNotMatch(csv, /Note privée/);
+  assert.doesNotMatch(csv, /pbkdf2|password|token/i);
+  const ads = await app.request("/ads.txt");
+  assert.equal(ads.status, 200);
+  assert.equal(await ads.text(), "google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n");
+});
+
+test("session states, activity links, calendar moves and a reviewed availability update preserve history",async()=>{
+  const app=harness();
+  const {cookie}=await login(app,"cycle@example.test");
+  let a=await account(app,cookie);
+  const send=async(path,method,input)=>app.request(path,{cookie,method,body:{revision:a.revision,...input}});
+  a.data.profile={...a.data.profile,name:"Lou",onboardingComplete:true,frequency:2,duration:45};
+  a=await (await send("/api/account","PUT",{data:a.data})).json();
+  a=await (await send("/api/plan","POST",{profile:a.data.profile})).json();
+  const plan=a.data.plan, ride=plan.weeks[0].sessions[0], other=plan.weeks[0].sessions[1];
+  a=await (await send("/api/calendar","PATCH",{sessionId:ride.id,date:plan.startDate})).json();
+  const tomorrow=new Date(Date.parse(plan.startDate)+86400000).toISOString().slice(0,10);
+  a=await (await send("/api/calendar","PATCH",{sessionId:ride.id,date:tomorrow})).json();
+  assert.ok(a.data.plan.moved.includes(ride.id));
+  a=await (await send("/api/plan/session","PATCH",{sessionId:other.id,missed:true})).json();
+  assert.ok(a.data.plan.missed.includes(other.id));
+  a.data.completed=[{id:"my-ride",sessionId:other.id,title:"Boucle",duration:45,distance:15,date:plan.startDate+"T12:00:00Z",notes:"Vent"}];
+  a=await (await send("/api/account","PUT",{data:a.data})).json();
+  assert.equal(a.data.completed[0].averageSpeed,20);assert.ok(!a.data.plan.missed.includes(other.id));
+  const backup=structuredClone(a.data);
+  const change={duration:60,frequency:3};
+  const diff=await (await send("/api/plan/availability","POST",change)).json();
+  assert.ok(diff.after>diff.before);
+  assert.deepEqual((await account(app,cookie)).data.planArchives,[]);
+  a=await (await send("/api/plan/availability","PATCH",change)).json();
+  assert.equal(a.data.plan.id,plan.id);assert.equal(a.data.planArchives.length,1);
+  assert.equal(a.data.schedule[ride.id],tomorrow);assert.equal(a.data.completed[0].sessionId,other.id);
+  assert.equal(a.data.profile.frequency,3);
+  a=await (await send("/api/account?restaurer=1","PUT",{data:backup})).json();
+  assert.equal(a.data.profile.frequency,2);assert.equal(a.data.planArchives.length,0);
+  assert.equal(a.data.plan.weeks[0].sessions.length,plan.weeks[0].sessions.length);
+  assert.deepEqual(a.data.schedule,backup.schedule);
+  a.data.completed=[{...a.data.completed[0],sessionId:null}];
+  a=await (await send("/api/account","PUT",{data:a.data})).json();
+  assert.equal(a.data.completed[0].sessionId,null);
+});
+
+test("Strava consent, isolated read, deduplication and revocation use provider responses",async()=>{
+  const app=harness({SITE_ORIGIN:"https://example.test",STRAVA_CLIENT_ID:"123",STRAVA_CLIENT_SECRET:"example-secret",STRAVA_TOKEN_KEY:btoa("x".repeat(32))});
+  const {cookie}=await login(app,"strava@example.test");
+  const second=await login(app,"other-strava@example.test");
+  const before=await account(app,cookie);
+  const action=(name,session=cookie)=>app.request("/api/strava/"+name,{method:name==="status"?"GET":"POST",cookie:session});
+  const mock=globalThis.fetch;
+  const fixture={id:12345,name:"Sortie extérieure",start_date:new Date().toISOString(),distance:20000,moving_time:3700,sport_type:"Ride"};
+  let revoked=false;
+  globalThis.fetch=async (url,options)=>{
+    if(String(url).endsWith("/oauth/token")) return Response.json({access_token:"access-fiction",refresh_token:"refresh-fiction",expires_at:Math.floor(Date.now()/1000)+3600,athlete:{id:4321}});
+    if(String(url).includes("/athlete/activities")) {assert.equal(options.headers.Authorization,"Bearer access-fiction");return Response.json([fixture,fixture,{...fixture,id:99,sport_type:"Run"}]);}
+    if(String(url).endsWith("/oauth/revoke")) {revoked=true;return new Response(null,{status:200});}
+    throw new Error("unexpected URL");
+  };
+  try {
+    assert.equal((await (await action("status")).json()).connected,false);
+    const start=new URL((await (await action("connect")).json()).url);
+    assert.equal(start.searchParams.get("scope"),"activity:read");
+    const cb="/auth/strava?code=mock&scope=activity:read&state="+start.searchParams.get("state");
+    assert.match((await app.request(cb,{cookie:second.cookie})).headers.get("Location"),/failed/);
+    assert.match((await app.request(cb,{cookie})).headers.get("Location"),/connected/);
+    assert.match((await app.request(cb,{cookie})).headers.get("Location"),/failed/);
+    const read=await (await action("view")).json();
+    assert.equal(read.activities.length,1);assert.equal(read.activities[0].distanceKm,20);
+    assert.equal((await (await action("status")).json()).lastView,read.lastView);
+    assert.equal((await action("view",second.cookie)).status,409);
+    assert.deepEqual((await account(app,cookie)).data,before.data);
+    const encrypted=await app.DB.prepare("SELECT tokens FROM strava_connections").first();
+    assert.equal(encrypted.tokens.includes("fiction"),false);
+    const manual=a=>app.request("/api/account",{method:"PUT",cookie,body:{revision:before.revision,data:{...before.data,completed:[a]}}});
+    const withoutDistance=await (await manual({id:"indoor",title:"Home trainer",duration:40,date:new Date().toISOString(),distance:null})).json();
+    assert.equal(withoutDistance.data.completed[0].averageSpeed,null);
+    assert.equal((await action("disconnect")).status,200);assert.equal(revoked,true);
+    assert.equal((await (await action("status")).json()).connected,false);
+  } finally {globalThis.fetch=mock;}
+});
