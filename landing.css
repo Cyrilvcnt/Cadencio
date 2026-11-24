@@ -142,10 +142,16 @@ summary { cursor: pointer; }
 dialog { width: min(460px, calc(100% - 28px)); border: 1px solid var(--line); color: var(--ink); border-radius: 14px; padding: 1.5rem; }
 dialog::backdrop { background: #10233e95; }
 .preferences-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
-.policy { width: min(calc(100% - 36px), 790px); margin: 2.5rem auto 5rem; }
+.policy { width: min(calc(100% - 36px), 920px); margin: 2.5rem auto 5rem; }
 .policy h1 { font-size: clamp(2rem, 5vw, 3.6rem); margin-bottom: 1rem; }
 .policy h2 { margin: 1.7rem 0 .5rem; }
 .policy p { margin: .55rem 0; }
+.policy li { margin-block: .42rem; }
+.policy-table-wrap { overflow-x: auto; margin-block: .8rem 1rem; border: 1px solid #cfdaea; border-radius: 12px; background: #fff; }
+.policy-table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; }
+.policy-table th, .policy-table td { padding: .72rem .78rem; border-bottom: 1px solid #dce5f0; vertical-align: top; }
+.policy-table th { color: #173664; background: #eef4fc; font-weight: 800; }
+.policy-table tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 900px) {
   .site-header { grid-template-columns: 1fr auto; } .site-header nav { display: none; }
   .hero-sample { right: 0; bottom: 1rem; }

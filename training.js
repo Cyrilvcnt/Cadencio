@@ -44,7 +44,12 @@ function getMaximumRideDuration(level) {
   return limits[level] || 90;
 }
 
-function sessionType(focus, week, index) {
+function sessionType(focus, week, index, preference = "varied", progression = "balanced") {
+  if (preference === "technique" && index === 1) return 1;
+  if (preference === "endurance" && index !== 1) return 0;
+  if (preference === "short" && index === 1 && week > 1) return 2;
+  if (progression === "dynamic" && index === 1 && week > 1) return 2;
+  if (progression === "progressive" && index === 1 && week < 5) return week % 2 ? 0 : 1;
   const patterns = {
     regularity: [0, 3, 1, 3],
     technique: [1, 0, 1, 3],
@@ -52,6 +57,25 @@ function sessionType(focus, week, index) {
     balanced: [0, 1 + (week % 2), 3, 0]
   };
   return patterns[focus][index];
+}
+
+function terrainCue(profile) {
+  return ({
+    flat: "Choisis si possible un parcours plat pour garder un effort régulier.",
+    rolling: "Sur les bosses, allège le braquet et laisse la vitesse varier sans dépasser le ressenti demandé.",
+    hilly: "Dans les montées, privilégie un braquet souple et baisse l’allure avant que la respiration ne s’emballe.",
+    mixed: "Choisis un parcours connu et adapte l’allure aux variations du terrain."
+  })[profile.terrainPreference || "mixed"];
+}
+
+function equipmentCue(profile) {
+  return ({
+    cadence: "Ton capteur de cadence peut servir de repère, mais la fluidité et le souffle restent prioritaires.",
+    "heart-rate": "Utilise ton cardio uniquement comme repère complémentaire : les sensations et le test de la parole priment.",
+    power: "La puissance peut servir de repère complémentaire, sans chercher à tenir une valeur si le ressenti se dégrade.",
+    "home-trainer": "Sur home trainer, règle la résistance pour retrouver le même niveau d’effort perçu.",
+    none: "Aucun capteur n’est nécessaire : suis l’échelle d’effort et le test de la parole."
+  })[profile.equipment || "none"];
 }
 
 function buildBasePlan(profile, capacity) {
@@ -134,7 +158,7 @@ function buildBasePlan(profile, capacity) {
         }
       ];
 
-      const rideTypeIndex = sessionType(capacity.focus, weekNumber, index);
+      const rideTypeIndex = sessionType(capacity.focus, weekNumber, index, profile.sessionPreference, profile.intensityPreference);
       const rideType = rideTypes[rideTypeIndex];
       const rideDuration = Math.max(30, roundToFive(currentDuration - (index === 0 ? 0 : 5)));
       const warmup = rideDuration >= 60 ? 15 : 10;
@@ -193,7 +217,7 @@ function buildBasePlan(profile, capacity) {
         focus: rideType.focus,
         duration: rideDuration,
         intensity: rideTypeIndex === 2 ? "Contrôlée · 5/10 max" : rideTypeIndex === 1 ? "Technique · 4/10" : "Facile · 2 à 3/10",
-        desc: rideType.description + (profile.ridingPlace === "indoor" ? " Sur home trainer, ajuste la résistance pour garder le ressenti indiqué." : ""),
+        desc: `${rideType.description} ${terrainCue(profile)} ${equipmentCue(profile)}`,
         goalNote: lighterWeek
           ? "Semaine allégée : garde des sensations faciles et n'essaie pas de compenser les séances raccourcies."
           : `Semaine ${weekNumber} : garde une marge de confort et adapte la sortie à ton énergie du jour.`,
@@ -240,6 +264,7 @@ function buildBasePlan(profile, capacity) {
   if (requestedDuration > maximumDuration) {
     summary += " La durée des séances tient compte de ton expérience.";
   }
+  summary += ` Le terrain ${profile.terrainPreference === "hilly" ? "montagneux" : profile.terrainPreference === "rolling" ? "vallonné" : profile.terrainPreference === "flat" ? "plat" : "varié"}, ton volume actuel et ta préférence de séances modulent les consignes.`;
 
   return {
     id: planId,
@@ -311,13 +336,15 @@ function capacityFor(profile, activities, today) {
   const rides = recentRides(activities, today, profile.discipline);
   const capMinutes = Math.min(getMaximumRideDuration(profile.level), clamp(profile.duration, 30, 210));
   const observed = Math.max(0, ...rides.map(ride => Number(ride.duration)));
-  const reference = observed || Number(profile.referenceMinutes) || Math.min(45, capMinutes);
+  const weeklyReference = Number(profile.weeklyVolume) > 0 ? Number(profile.weeklyVolume) / Math.max(1, Number(profile.frequency) || 1) : 0;
+  const reference = observed || Number(profile.referenceMinutes) || weeklyReference || Math.min(45, capMinutes);
   const startMinutes = Math.max(30, Math.min(capMinutes, floorToFive(reference)));
   const emphasis = profile.goalMode === "target" ? profile.targetType : (profile.generalGoal || profile.goal);
   const focus = ["regularity", "regularite", "maintien"].includes(emphasis) ? "regularity"
     : emphasis === "technique" ? "technique"
     : ["distance", "duration", "event", "endurance", "longues-sorties"].includes(emphasis) ? "endurance" : "balanced";
-  const stepWeeks = focus === "regularity" ? 4 : profile.frequency >= 2 ? 1 : 2;
+  const preferredStep = profile.intensityPreference === "progressive" ? 2 : profile.intensityPreference === "dynamic" ? 1 : null;
+  const stepWeeks = focus === "regularity" ? Math.max(2, preferredStep || 4) : preferredStep || (profile.frequency >= 2 ? 1 : 2);
   const durationGoal = emphasis === "duration" ? Number(profile.targetValue) || capMinutes : capMinutes;
   const practicalCap = Math.min(capMinutes, Math.max(startMinutes, Math.ceil(durationGoal / 5) * 5));
   return {days, weeks: Math.ceil(days / 7), capMinutes: practicalCap, startMinutes, stepWeeks, focus};
@@ -333,7 +360,9 @@ export function createProgram(profile, activities = [], now = new Date()) {
   plan.createdAt = now.toISOString();
   plan.startDate = startDate;
   plan.settings = {level:profile.level, generalGoal:profile.generalGoal, goal:profile.goal, goalMode:profile.goalMode,
-    discipline:profile.discipline, availability:profile.availability,ridingPlace:profile.ridingPlace || "both", frequency:profile.frequency,duration:profile.duration};
+    discipline:profile.discipline, availability:profile.availability,ridingPlace:profile.ridingPlace || "both", frequency:profile.frequency,duration:profile.duration,
+    terrainPreference:profile.terrainPreference, intensityPreference:profile.intensityPreference, equipment:profile.equipment,
+    sessionPreference:profile.sessionPreference, weeklyVolume:profile.weeklyVolume};
   plan.capMinutes = capacity.capMinutes;
   plan.discipline = profile.discipline;
   plan.referenceMinutes = Number(profile.referenceMinutes) || null;

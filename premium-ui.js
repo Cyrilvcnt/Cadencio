@@ -1,6 +1,6 @@
-import {advanceTimer, comparePeriods, dateKey, exportCalendar, scheduleBounds, scheduledDate, shiftDay, weekStart} from "./premium-model.js";
+import {comparePeriods, dateKey, exportCalendar, scheduleBounds, scheduledDate, shiftDay, weekStart} from "./premium-model.js";
 import {parisDate} from "./training.js";
-import {escapeHtml, workoutTimeline} from "./workout.js";
+import {escapeHtml} from "./workout.js";
 
 const fullDate = new Intl.DateTimeFormat("fr-FR", {day: "numeric", month: "long", timeZone: "UTC"});
 const dayLabel = new Intl.DateTimeFormat("fr-FR", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"});
@@ -15,17 +15,12 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
   const calendarSelect = id("calendar-session");
   const calendarDate = id("calendar-date");
   const calendarForm = id("calendar-form");
-  const timerSelect = id("timer-session");
   let active = "compare";
   let monthMode = false;
   let calendarWeek = weekStart(todayKey());
   let visiblePlanId = null;
   let calendarBusy = false;
   let periodDefaults = false;
-  let timer = {sessionId: "", status: "ready", index: 0, remaining: 0, endsAt: 0};
-  let intervals = [];
-  let ticker;
-  let paintedInterval;
 
   function rideSessions() {
     return getSessions().filter(session => session.kind === "ride");
@@ -171,99 +166,6 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
     }).join("");
   }
 
-  function resetTimer(sessionId) {
-    const session = rideSessions().find(item => item.id === sessionId);
-    intervals = workoutTimeline(session);
-    timer = {sessionId: session?.id || "", status: "ready", index: 0, endsAt: 0, remaining: (intervals[0]?.seconds || 0) * 1000};
-    stopTicker();
-  }
-
-  function stopTicker() {
-    if (ticker) clearInterval(ticker);
-    ticker = null;
-  }
-
-  function renderTimer(preferredSession = "") {
-    const sessions = rideSessions().filter(session => workoutTimeline(session).length);
-    const done = new Set(getState().completed.map(item => item.sessionId));
-    id("timer-content").hidden = !sessions.length;
-    id("timer-empty").hidden = Boolean(sessions.length);
-    if (!sessions.length) return;
-    const locked = timer.status === "running" || timer.status === "paused";
-    const selected = !locked && sessions.find(session => session.id === preferredSession)
-      || sessions.find(session => session.id === timer.sessionId)
-      || sessions.find(session => !done.has(session.id)) || sessions[0];
-    if (selected.id !== timer.sessionId || timer.status === "ready") resetTimer(selected.id);
-    timerSelect.innerHTML = sessionOptions(sessions, session => "S" + session.weekNumber + " · " + session.title + " · " + session.duration + " min");
-    timerSelect.value = timer.sessionId;
-    paintTimer();
-  }
-
-  function setText(element, value) {
-    if (element.textContent !== value) element.textContent = value;
-  }
-
-  function paintTimer() {
-    const step = intervals[timer.index];
-    const next = intervals[timer.index + 1];
-    const seconds = Math.ceil(timer.remaining / 1000);
-    const clock = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    setText(id("timer-clock"), clock);
-    const phaseLabel = step ? step.phase + " · Étape " + (timer.index + 1) + " sur " + intervals.length : "Séance terminée";
-    if (paintedInterval !== step || id("timer-phase").textContent !== phaseLabel) {
-      paintedInterval = step;
-      setText(id("timer-phase"), phaseLabel);
-      setText(id("timer-step"), step?.title || "Tu peux enregistrer ta sortie.");
-      id("timer-chips").innerHTML = step
-        ? (step.effort ? `<span class="chip">Effort ${escapeHtml(step.effort)}</span>` : "")
-          + (step.repeat ? `<span class="chip">Répétition ${step.repeat}/${step.repeatTotal}</span>` : "") : "";
-      setText(id("timer-detail"), step?.detail || "");
-      setText(id("timer-next-label"), next ? "Ensuite · " + next.title : "");
-    }
-    const progress = step ? Math.min(100, Math.max(0, 100 * (1 - timer.remaining / (step.seconds * 1000)))) : 100;
-    id("timer-face").style.setProperty("--timer-progress", progress + "%");
-    const labels = {ready: "Démarrer", running: "Pause", paused: "Reprendre", done: "Relancer"};
-    setText(id("timer-toggle"), labels[timer.status]);
-    id("timer-toggle").disabled = !intervals.length;
-    const inProgress = ["running", "paused"].includes(timer.status);
-    timerSelect.disabled = inProgress;
-    id("timer-skip").disabled = !inProgress;
-    id("timer-reset").disabled = timer.status === "ready";
-  }
-
-  function tick() {
-    timer = advanceTimer(timer, intervals, Date.now());
-    if (timer.status === "done") stopTicker();
-    paintTimer();
-  }
-
-  function toggleTimer() {
-    if (!getState().premium || !intervals.length) return;
-    if (timer.status === "done") resetTimer(timer.sessionId);
-    if (timer.status === "running") {
-      tick();
-      if (timer.status !== "done") timer = {...timer, status: "paused", endsAt: 0};
-      stopTicker();
-    } else {
-      timer = {...timer, status: "running", endsAt: Date.now() + timer.remaining};
-      ticker = setInterval(tick, 250);
-    }
-    paintTimer();
-  }
-
-  function skipTimerStep() {
-    const index = timer.index + 1;
-    const next = intervals[index];
-    if (!next) {
-      timer = {...timer, status: "done", index, endsAt: 0, remaining: 0};
-      stopTicker();
-    } else {
-      const remaining = next.seconds * 1000;
-      timer = {...timer, index, remaining, endsAt: timer.status === "running" ? Date.now() + remaining : 0};
-    }
-    paintTimer();
-  }
-
   function open(tabName, sessionId = "") {
     if (!getState().premium) return;
     active = tabName;
@@ -280,7 +182,6 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
       } else renderCalendar();
     }
     if (tabName === "compare") renderComparison();
-    if (tabName === "timer") renderTimer(sessionId);
   }
 
   for (const [index, tab] of allTabs.entries()) {
@@ -331,11 +232,6 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   id("comparison-form").addEventListener("submit", event => { event.preventDefault(); renderComparison(); });
-  timerSelect.addEventListener("change", () => { resetTimer(timerSelect.value); paintTimer(); });
-  id("timer-toggle").addEventListener("click", toggleTimer);
-  id("timer-skip").addEventListener("click", skipTimerStep);
-  id("timer-reset").addEventListener("click", () => { resetTimer(timer.sessionId); paintTimer(); });
-  document.addEventListener("visibilitychange", () => { if (timer.status === "running") tick(); });
 
   return {
     open,
@@ -343,14 +239,10 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
     render() {
       const state = getState();
       renderCalendar();
-      if (!state.premium) {
-        stopTicker();
-        return;
-      }
+      if (!state.premium) return;
       if (visiblePlanId !== state.plan?.id) {
         visiblePlanId = state.plan?.id;
         calendarWeek = weekStart(todayKey());
-        resetTimer("");
       }
       open(active);
     }

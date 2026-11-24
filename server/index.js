@@ -123,6 +123,26 @@ function accountResponse(row, data, user, env, preview = false, previewAvailable
     sponsor: data.premium ? null : sponsorFor(env), adsense: data.premium ? null : adsense};
 }
 
+function coachContext(data, premium) {
+  const profile = data.profile;
+  const plan = data.plan;
+  const done = new Set(data.completed.map(item => item.sessionId).filter(Boolean));
+  const sessions = plan.weeks.flatMap(week => week.sessions)
+    .filter(session => session.kind === "ride" && !done.has(session.id)).slice(0, premium ? 8 : 4)
+    .map(session => ({week: session.weekNumber, title: session.title, duration: session.duration,
+      intensity: session.intensity, focus: session.focus, description: session.desc}));
+  return {
+    offer: premium ? "premium" : "gratuite", title: plan.title, summary: plan.summary,
+    profile: {discipline: profile.discipline, level: profile.level, frequency: profile.frequency, duration: profile.duration,
+      availability: profile.availability, terrain: profile.terrainPreference, progression: profile.intensityPreference,
+      equipment: profile.equipment, sessionPreference: profile.sessionPreference, weeklyVolume: profile.weeklyVolume},
+    feedback: plan.feedback?.signal || "pending", feedbackChange: plan.feedback?.adjusted || null,
+    readiness: plan.readiness?.status || "general", target: plan.target || null, upcomingSessions: sessions,
+    recentRides: data.completed.slice(-4).map(ride => ({duration: ride.duration, distance: ride.distance,
+      feeling: ride.feeling, terrain: ride.terrain, conditions: ride.conditions}))
+  };
+}
+
 function trackingStatement(env, campaign, column, row = null) {
   const day = parisDate();
   if (!row) return env.DB.prepare(
@@ -181,7 +201,7 @@ async function routeAPI(request, env, url) {
     ]);
     return json({ok: true}, 200, {"Set-Cookie": await logout(request, env)});
   }
-  if (!["/api/account", "/api/plan", "/api/plan/session", "/api/plan/availability", "/api/coach", "/api/calendar", "/api/preview"].includes(path)) throw new HttpError(404, "Page indisponible.");
+  if (!["/api/account", "/api/plan", "/api/plan/session", "/api/plan/availability", "/api/coach", "/api/coach/chat", "/api/calendar", "/api/preview"].includes(path)) throw new HttpError(404, "Page indisponible.");
   const row = await accountRow(env.DB, user.id);
   const subscribed = Boolean(await activeSubscription(env,user.id));
   const available = !subscribed && isPremiumPreview(env);
@@ -196,10 +216,11 @@ async function routeAPI(request, env, url) {
   const preview = available && Boolean(await env.DB.prepare("SELECT user_id FROM premium_previews WHERE user_id=? AND expires_at>?").bind(user.id,Date.now()).first());
   const premium = subscribed || preview;
   if ((path === "/api/account" && method === "GET") || (path === "/api/preview" && method === "POST")) return json(accountResponse(row, decodeAccount(row, premium), user, env, preview, available));
-  if (path === "/api/coach" && method === "POST") {
-    const plan = decodeAccount(row, premium).plan;
-    if (!plan) throw new HttpError(422, "Crée d’abord ton programme.");
-    return json(await coach(env, user, plan.feedback?.signal, plan.readiness?.status, plan.target?.type));
+  if (["/api/coach", "/api/coach/chat"].includes(path) && method === "POST") {
+    const data = decodeAccount(row, premium);
+    if (!data.plan) throw new HttpError(422, "Crée d’abord ton programme.");
+    const question = path.endsWith("/chat") ? (await requestJSON(request, 1200)).question : "";
+    return json(await coach(env, user, coachContext(data, premium), question, premium));
   }
   if (!(path === "/api/account" && method === "PUT") && !(path === "/api/plan" && (method === "POST" || method === "PATCH"))
     && !(path === "/api/plan/availability" && ["POST","PATCH"].includes(method))

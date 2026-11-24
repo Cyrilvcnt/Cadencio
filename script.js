@@ -38,7 +38,12 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       deadlineDate: "",
       frequency: 3,
       duration: 60,
-      availability: "week"
+      availability: "week",
+      terrainPreference: "mixed",
+      intensityPreference: "balanced",
+      equipment: "none",
+      sessionPreference: "varied",
+      weeklyVolume: null
     },
     premium: false,
     goals: [],
@@ -595,6 +600,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
         ? "Le prix et les conditions sont affichés sur Stripe avant la validation." : "Tarif envisagé. Les abonnements ne sont pas encore ouverts.";
     const sidePremiumPanel = document.querySelector(".side-premium");
     if (sidePremiumPanel) sidePremiumPanel.hidden = state.premium;
+    const dashboardPremium = document.getElementById("dashboard-premium-callout");
+    if (dashboardPremium) dashboardPremium.hidden = state.premium;
     updateProgramCreationAccess();
   }
 
@@ -674,10 +681,12 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       quick.textContent = readiness.title;
       quick.dataset.status = readiness.status;
     }
-    panel.hidden = !plan?.feedback;
+    panel.hidden = !plan;
     if (panel.hidden) return;
-    const feedback = plan.feedback;
-    document.getElementById("feedback-description").textContent = feedbackText(feedback.signal);
+    const feedback = plan.feedback || {signal: "pending"};
+    document.getElementById("feedback-description").textContent = feedback.signal === "pending"
+      ? "Cadencio utilise tes sensations, ta vitesse sur des sorties comparables et ton profil pour ajuster les prochaines séances."
+      : feedbackText(feedback.signal);
     const speed = document.getElementById("feedback-speed");
     speed.hidden = !feedback.comparison;
     if (feedback.comparison) {
@@ -701,6 +710,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       document.getElementById("revise-target").hidden = !plan.target || plan.target.type === "other";
     }
     document.getElementById("coach-button").hidden = !coachAvailable;
+    document.getElementById("coach-button").textContent = state.premium ? "Obtenir mon bilan Gemini approfondi" : "Demander un éclairage à Gemini";
+    document.getElementById("coach-chat").hidden = !coachAvailable;
   }
 
   function renderProgramme() {
@@ -807,7 +818,6 @@ import {escapeHtml, renderWorkout} from "./workout.js";
         if (!done && visibleActivities().some(a=>!a.sessionId)) actions += `<button class="btn outline small" data-link-existing="${escapeHtml(session.id)}">Associer une sortie existante</button>`;
         if (!done) actions += `<button class="btn outline small" data-plan-date data-session-id="${escapeHtml(session.id)}" type="button">${date ? "Déplacer la séance" : "Planifier"}</button>`;
         if (!done) actions += `<button class="btn plain small" data-missed="${escapeHtml(session.id)}">${missed?"Remettre au programme":"Indiquer non réalisée"}</button>`;
-        if (state.premium && workout) actions += `<button class="btn outline small" data-premium-open="timer" data-session-id="${escapeHtml(session.id)}" type="button">Mode séance</button>`;
       }
       return `<details class="session-card${recovery ? " recovery-card" : ""}${eventDay ? " goal-day-card" : ""}${done ? " completed" : ""}" data-session-id="${escapeHtml(session.id)}" name="programme-sessions"${session.id === openId ? " open" : ""}>
         <summary class="session-header">
@@ -1022,6 +1032,11 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     document.getElementById("profile-place").value = profile.ridingPlace || "both";
     document.getElementById("profile-reference").value = profile.referenceMinutes ?? "";
     document.getElementById("profile-speed").value = profile.referenceSpeed ?? "";
+    document.getElementById("profile-terrain").value = profile.terrainPreference || "mixed";
+    document.getElementById("profile-intensity").value = profile.intensityPreference || "balanced";
+    document.getElementById("profile-equipment").value = profile.equipment || "none";
+    document.getElementById("profile-session-preference").value = profile.sessionPreference || "varied";
+    document.getElementById("profile-weekly-volume").value = profile.weeklyVolume ?? "";
     document.getElementById("storage-explained").textContent = authConfig.local ? "Sur cet ordinateur, le serveur enregistre ton compte et ton carnet dans la base SQLite .local-data/cadencio.sqlite. Effacer les cookies ferme ta session. Reconnecte-toi sur le même serveur pour retrouver tes sorties." : "Ton carnet est conservé dans la base en ligne D1. Le même compte sur ce site retrouve les mêmes données sur un autre appareil. Effacer les cookies te déconnecte.";
     document.getElementById("first-name").value = profile.name || "";
     document.getElementById("profile-physio").checked = Boolean(profile.allowPhysiology);
@@ -1035,6 +1050,19 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     document.getElementById("profile-frequency-summary").textContent = profile.frequency;
     document.getElementById("profile-duration-summary").textContent =
       profile.duration >= 210 ? "Plus de 3 h" : `${profile.duration} min`;
+    const profileLabels = {
+      terrain: {mixed:"Mixte",flat:"Plat",rolling:"Vallonné",hilly:"Montagneux"},
+      intensity: {progressive:"Très progressif",balanced:"Équilibré",dynamic:"Plus dynamique"},
+      equipment: {none:"Sans capteur",cadence:"Cadence","heart-rate":"Fréquence cardiaque",power:"Puissance","home-trainer":"Home trainer"},
+      sessions: {varied:"Variées",endurance:"Longues et régulières",short:"Courtes et rythmées",technique:"Techniques"}
+    };
+    document.getElementById("training-profile-summary").innerHTML = [
+      ["Terrain", profileLabels.terrain[profile.terrainPreference || "mixed"]],
+      ["Progression", profileLabels.intensity[profile.intensityPreference || "balanced"]],
+      ["Séances préférées", profileLabels.sessions[profile.sessionPreference || "varied"]],
+      ["Repère", profileLabels.equipment[profile.equipment || "none"]],
+      ["Volume actuel", profile.weeklyVolume ? profile.weeklyVolume + " min / semaine" : "À préciser"]
+    ].map(([label,value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
 
     document.getElementById("level").value = profile.level;
     document.getElementById("general-goal").value = profile.generalGoal || "endurance";
@@ -1693,6 +1721,11 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     state.profile.ridingPlace=document.getElementById("profile-place").value;
     state.profile.referenceMinutes=Number(document.getElementById("profile-reference").value) || null;
     state.profile.referenceSpeed=Number(document.getElementById("profile-speed").value) || null;
+    state.profile.terrainPreference=document.getElementById("profile-terrain").value;
+    state.profile.intensityPreference=document.getElementById("profile-intensity").value;
+    state.profile.equipment=document.getElementById("profile-equipment").value;
+    state.profile.sessionPreference=document.getElementById("profile-session-preference").value;
+    state.profile.weeklyVolume=Number(document.getElementById("profile-weekly-volume").value) || null;
     state.profile.name = name;
     state.profile.allowPhysiology = document.getElementById("profile-physio").checked;
     if (!state.profile.allowPhysiology) {
@@ -1761,9 +1794,45 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     try {
       if (!await syncAccountData()) throw new Error("Enregistre tes modifications avant de demander un conseil.");
       const result = await api("/api/coach", "POST");
-      advice.textContent = (result.source === "gemini" ? "Gemini a sélectionné ce conseil. " : "Conseil Cadencio. ") + result.advice;
+      advice.textContent = (result.source === "gemini" ? "Conseil personnalisé par Gemini · " : "Conseil Cadencio · ") + result.advice;
     } catch (error) { advice.textContent = error.message; }
     finally { button.disabled = false; }
+  });
+
+  document.getElementById("coach-chat-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const input = document.getElementById("coach-question");
+    const question = input.value.trim();
+    if (!question) return;
+    const button = event.currentTarget.querySelector("button");
+    const messages = document.getElementById("coach-messages");
+    const append = (role, text) => {
+      const bubble = document.createElement("div");
+      bubble.className = "coach-message " + role;
+      bubble.textContent = text;
+      messages.append(bubble);
+      messages.scrollTop = messages.scrollHeight;
+      return bubble;
+    };
+    append("user", question);
+    input.value = "";
+    button.disabled = true;
+    input.disabled = true;
+    const pending = append("assistant pending", "Gemini analyse ton programme…");
+    try {
+      if (!await syncAccountData()) throw new Error("Enregistre tes modifications avant de poser ta question.");
+      const result = await api("/api/coach/chat", "POST", {question});
+      pending.classList.remove("pending");
+      pending.textContent = result.advice;
+    } catch (error) {
+      pending.classList.remove("pending");
+      pending.classList.add("error");
+      pending.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      input.disabled = false;
+      input.focus();
+    }
   });
 
   document.getElementById("modal-close").addEventListener("click", () => {

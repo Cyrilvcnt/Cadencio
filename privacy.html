@@ -12,21 +12,62 @@
 <body>
   <header class="site-header wrap"><a class="wordmark" href="./index.html"><span class="mark" aria-hidden="true">C<span>.</span></span>Cadencio</a></header>
   <main class="policy">
-    <h1>Confidentialité</h1>
+    <p class="overline">Tes données, clairement</p>
+    <h1>Politique de confidentialité</h1>
+    <p>Cette page explique quelles données Cadencio utilise, pourquoi, avec quels services et comment garder le contrôle. Dernière mise à jour&nbsp;: 24 novembre 2026.</p>
     <!-- OPERATOR -->
-    <h2>Ton compte et tes sorties</h2>
-    <p>Cadencio utilise ton e-mail pour t’identifier. Tes préférences, ton programme, ton calendrier, tes objectifs et tes sorties sont enregistrés dans ta base de données d’entraînement. Le temps, la distance et le ressenti servent à adapter tes séances. Les sessions de connexion expirent après 30 jours.</p>
-    <h2>Connexion et stockage</h2><p>L’aperçu privé vérifie ton identité par ChatGPT. Sur le site autonome, Cadencio t’envoie un lien de connexion à usage unique, valable 15 minutes. Aucun mot de passe n’est demandé ni conservé. En ligne, les données sportives sont rattachées à ton compte dans D1. En local, elles restent dans un fichier SQLite sur l’ordinateur qui lance le serveur.</p>
-    <h2>Strava</h2><p>Si le propriétaire a configuré la connexion et que tu l’autorises, le site peut te montrer tes sorties vélo des 30 derniers jours. Ces sorties sont lues à la demande et ne sont pas stockées dans ton carnet. Les jetons d’accès sont chiffrés côté serveur. La dernière consultation est datée. Tu peux révoquer la liaison depuis le profil.</p>
-    <h2>Mesures facultatives</h2>
-    <p>Tu peux choisir de conserver des mesures physiologiques dans ton espace depuis le profil. Retirer ton accord supprime ces mesures de tes sorties. Tu peux également retirer une sortie ou exporter tes données depuis ton espace.</p>
-    <h2>Gemini</h2>
-    <p>Lorsque l’option est disponible et que tu demandes une explication, Gemini reçoit des catégories techniques pour choisir un complément de conseil. Ton identité, tes notes, ton historique et tes mesures brutes restent dans Cadencio.</p>
-    <h2>Campagnes et partenaire</h2>
-    <p>Si tu l’autorises, Cadencio mesure des visites et profils finalisés, regroupés par jour et par campagne. Le stockage de session permet d’attribuer ta visite. Aucun pixel publicitaire n’est chargé. Les liens sponsorisés sont signalés et ne reposent pas sur tes données sportives.</p>
-    <button class="button button-dark" type="button" data-online-only data-campaign-preferences>Modifier mes préférences</button>
-    <h2>Exporter ou supprimer</h2>
-    <p>Dans <a href="/mon-espace">ton espace Cadencio</a>, le profil te permet de télécharger une sauvegarde et de supprimer les données enregistrées dans Cadencio. Lorsque le paiement est activé, Stripe traite les données de paiement sur sa propre page.</p>
+
+    <h2>1. Données utilisées</h2>
+    <div class="policy-table-wrap"><table class="policy-table"><thead><tr><th>Données</th><th>Utilité dans Cadencio</th><th>Caractère</th></tr></thead><tbody>
+      <tr><td>Adresse e-mail, date de création, sessions</td><td>Créer le compte, envoyer le lien sécurisé et maintenir la connexion</td><td>Nécessaire au compte</td></tr>
+      <tr><td>Profil cycliste</td><td>Discipline, expérience, disponibilités, terrain, volume actuel, équipement et préférences pour personnaliser le programme</td><td>Nécessaire à la personnalisation</td></tr>
+      <tr><td>Programme, calendrier et objectifs</td><td>Construire le cycle, placer les séances et suivre l’avancement</td><td>Nécessaire au service</td></tr>
+      <tr><td>Sorties et ressenti</td><td>Comparer durée et vitesse sur des sorties comparables, puis alléger ou prolonger une prochaine séance</td><td>Ajouté par toi</td></tr>
+      <tr><td>Fréquence cardiaque et calories</td><td>Afficher tes mesures facultatives</td><td>Facultatif, avec accord explicite</td></tr>
+    </tbody></table></div>
+    <p>Les notes libres peuvent contenir ce que tu écris. Évite d’y saisir des informations médicales ou des données concernant une autre personne.</p>
+
+    <h2>2. Pourquoi Cadencio traite ces données</h2>
+    <p>Le compte, le carnet, le programme et la sécurité sont traités pour fournir le service que tu demandes. Les mesures physiologiques facultatives reposent sur ton accord, retirable depuis le profil. La sécurité, la prévention des abus et la limitation des requêtes répondent à l’intérêt légitime de protéger le service. Les outils optionnels de campagne ou de publicité ne sont activés qu’après le choix correspondant lorsque celui-ci est requis.</p>
+
+    <h2>3. Connexion et conservation</h2>
+    <p>Cadencio fonctionne sans mot de passe. Un lien à usage unique, valable 15 minutes, est envoyé à ton adresse. La session de connexion expire après 30 jours. En ligne, le compte et le carnet sont conservés dans Cloudflare D1 tant que le compte existe. Les programmes archivés et les sorties restent disponibles selon les limites de l’offre, puis sont supprimés avec le compte. Les données de limitation de requêtes sont techniques et temporaires.</p>
+
+    <h2>4. Gemini et le chat du programme</h2>
+    <p>Gemini n’est contacté que lorsque tu demandes un conseil ou poses une question dans le programme. Cadencio lui transmet un contexte limité&nbsp;: paramètres sportifs du profil, titre et résumé du cycle, prochaines séances, état d’avancement, catégories de ressenti et résumés récents de durée, distance, terrain et conditions. La question saisie est également transmise.</p>
+    <p>Cadencio n’envoie pas à Gemini ton nom, ton adresse e-mail, tes notes libres, tes jetons de connexion, ni tes mesures brutes de fréquence cardiaque ou de calories. Le chat est limité au programme Cadencio et ne fournit pas de diagnostic médical. Le traitement chez Gemini dépend aussi des conditions de Google applicables au service API utilisé.</p>
+
+    <h2>5. Prestataires et destinataires</h2>
+    <ul>
+      <li><strong>Cloudflare</strong> héberge le site, exécute le code serveur et conserve la base D1.</li>
+      <li><strong>Resend</strong> achemine les e-mails contenant les liens de connexion.</li>
+      <li><strong>Google Gemini</strong> traite le contexte limité décrit ci-dessus, uniquement à ta demande.</li>
+      <li><strong>Strava</strong> intervient seulement si tu relies volontairement ton compte.</li>
+      <li><strong>Stripe</strong> traitera les informations de paiement sur sa page lorsque les abonnements seront ouverts. Cadencio ne conserve pas les numéros de carte.</li>
+      <li><strong>Google AdSense</strong> peut afficher des annonces sur l’offre gratuite après activation et recueil des choix requis. Les membres Premium ne voient pas ce bandeau.</li>
+    </ul>
+    <p>Les données ne sont pas vendues. Elles peuvent être communiquées lorsqu’une obligation légale l’impose ou pour protéger le service contre une fraude ou une attaque.</p>
+
+    <h2>6. Strava</h2>
+    <p>Si tu relies Strava, Cadencio lit à la demande tes sorties vélo des 30 derniers jours pour les afficher. Elles ne sont pas recopiées automatiquement dans ton carnet. Les jetons d’accès sont chiffrés côté serveur et conservés jusqu’à ta déconnexion de Strava ou la suppression du compte.</p>
+
+    <h2>7. Cookies et stockage du navigateur</h2>
+    <div class="policy-table-wrap"><table class="policy-table"><thead><tr><th>Élément</th><th>Rôle</th><th>Durée indicative</th></tr></thead><tbody>
+      <tr><td>Cookie de session</td><td>Te reconnaître après le lien de connexion</td><td>30 jours au maximum</td></tr>
+      <tr><td>Préférence de menu</td><td>Mémoriser la barre latérale réduite</td><td>Jusqu’à suppression du stockage local</td></tr>
+      <tr><td>Préférence de campagne</td><td>Conserver ton choix de mesure marketing</td><td>Jusqu’à modification de ton choix</td></tr>
+    </tbody></table></div>
+    <p>Si tu l’autorises, Cadencio comptabilise des visites et profils finalisés regroupés par jour, source et campagne. Cette mesure n’utilise pas les données de tes sorties.</p>
+    <button class="button button-dark" type="button" data-online-only data-campaign-preferences>Modifier mes préférences de campagne</button>
+
+    <h2>8. Tes droits et tes commandes</h2>
+    <p>Depuis <a href="/mon-espace">ton espace Cadencio</a>, tu peux corriger ton profil, modifier ou retirer une sortie, retirer l’accord aux mesures facultatives, télécharger une sauvegarde et supprimer ton compte. Tu peux aussi demander l’accès, la rectification, l’effacement, la limitation ou la portabilité de tes données, et t’opposer à certains traitements. Utilise l’adresse du responsable indiquée en haut de cette page. Tu peux également saisir la CNIL si tu estimes que tes droits ne sont pas respectés.</p>
+
+    <h2>9. Sécurité, mineurs et limites</h2>
+    <p>Cadencio utilise des liens de connexion à usage unique, des cookies sécurisés, des contrôles d’origine, des limitations de requêtes et le chiffrement des jetons sensibles. Aucun système n’élimine toutefois totalement le risque. Cadencio est un outil général d’organisation sportive, pas un dispositif médical. Les mineurs doivent utiliser le service avec l’accord et l’accompagnement de leur représentant légal.</p>
+
+    <h2>10. Évolution de cette politique</h2>
+    <p>Cette politique peut évoluer avec les fonctions ou prestataires du site. La date affichée en haut est alors mise à jour. Une information plus visible sera présentée si un changement modifie sensiblement l’usage de tes données.</p>
     <dialog id="preferences" aria-labelledby="preferences-title"><form method="dialog">
       <h2 id="preferences-title">Mesure des campagnes</h2><p>Tu peux autoriser ou refuser la mesure regroupée des campagnes.</p>
       <div class="preferences-actions"><button class="button button-dark" value="no">Refuser</button><button class="button button-dark" value="yes">Autoriser</button></div>

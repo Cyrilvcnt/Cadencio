@@ -1,6 +1,6 @@
 # Cadencio V16
 
-Cadencio est un carnet d’entraînement vélo. L’offre gratuite inclut le premier programme, son adaptation, la planification des séances, un objectif actif et un mois d’historique détaillé. Les comptes ayant déjà davantage de données les conservent. Premium ajoute les cycles supplémentaires, jusqu’à dix objectifs actifs, douze mois d’historique détaillé, les comparaisons, le minuteur et les exports de planning, de programme et de sorties.
+Cadencio est un carnet d’entraînement vélo. L’offre gratuite inclut le premier programme, son adaptation, la planification des séances, un objectif actif et un mois d’historique détaillé. Les comptes ayant déjà davantage de données les conservent. Premium ajoute les cycles supplémentaires, jusqu’à dix objectifs actifs, douze mois d’historique détaillé, les comparaisons, un bilan Gemini approfondi, les exports et un espace sans publicité.
 
 ## Installation sous Windows
 
