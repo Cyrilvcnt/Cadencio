@@ -33,6 +33,38 @@ async function account(app, cookie) {
   return response.json();
 }
 
+test("authentication links allow 10 requests per email and 20 per IP each hour", async () => {
+  const byEmail = harness({RATE_LIMIT_SECRET: "test-rate-limit-secret"});
+  for (let attempt = 1; attempt <= 10; attempt += 1) {
+    const response = await byEmail.request("/api/auth/link", {
+      method: "POST",
+      body: {email: "limited@example.test"},
+      headers: {"CF-Connecting-IP": "192.0.2.10"}
+    });
+    assert.equal(response.status, 200, `email request ${attempt} should be accepted`);
+  }
+  assert.equal((await byEmail.request("/api/auth/link", {
+    method: "POST",
+    body: {email: "limited@example.test"},
+    headers: {"CF-Connecting-IP": "192.0.2.10"}
+  })).status, 429);
+
+  const byIP = harness({RATE_LIMIT_SECRET: "test-rate-limit-secret"});
+  for (let attempt = 1; attempt <= 20; attempt += 1) {
+    const response = await byIP.request("/api/auth/link", {
+      method: "POST",
+      body: {email: `visitor-${attempt}@example.test`},
+      headers: {"CF-Connecting-IP": "192.0.2.20"}
+    });
+    assert.equal(response.status, 200, `IP request ${attempt} should be accepted`);
+  }
+  assert.equal((await byIP.request("/api/auth/link", {
+    method: "POST",
+    body: {email: "visitor-21@example.test"},
+    headers: {"CF-Connecting-IP": "192.0.2.20"}
+  })).status, 429);
+});
+
 test("one-time authentication, account isolation, conflict detection and deletion", async () => {
   const app = harness();
   assert.equal((await app.request("/api/account")).status, 401);

@@ -1,6 +1,8 @@
 import {HttpError, text} from "./data.js";
 
 const DAY_MS = 86_400_000;
+const EMAIL_LINK_REQUESTS_PER_HOUR = 10;
+const IP_LINK_REQUESTS_PER_HOUR = 20;
 const cookieName = "cadencio_session";
 const encoder = new TextEncoder();
 
@@ -70,9 +72,9 @@ export async function startSignIn(request, env, input) {
   if (!email) throw new HttpError(422, "Indique une adresse e-mail valide.");
   const now = Date.now();
   const clientIP = request.headers.get("CF-Connecting-IP");
-  await rateLimit(env.DB, "mail:" + await digest(email), 3600, 3, now);
+  await rateLimit(env.DB, "mail:" + await digest(email), 3600, EMAIL_LINK_REQUESTS_PER_HOUR, now);
   if (clientIP && env.RATE_LIMIT_SECRET) {
-    await rateLimit(env.DB, "origin:" + await digest(env.RATE_LIMIT_SECRET + ":" + clientIP), 3600, 25, now);
+    await rateLimit(env.DB, "origin:" + await digest(env.RATE_LIMIT_SECRET + ":" + clientIP), 3600, IP_LINK_REQUESTS_PER_HOUR, now);
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM login_links WHERE expires_at <= ?").bind(now),
