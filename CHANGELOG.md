@@ -3,7 +3,8 @@
 ## V16
 
 - Nouvelle identité alpine, calendrier semaine et mois gratuit, tableau de bord hebdomadaire et objectifs modifiables.
-- Inscription autonome par adresse confirmée et mot de passe, récupération et profil guidé en quatre étapes.
+- Inscription et reconnexion autonomes par lien e-mail sécurisé, sans mot de passe, avec profil guidé en quatre étapes.
+- Nouveau logo Cadencio haute définition sur la vitrine, l’espace connecté, la confirmation et les favicons.
 - Offre gratuite par défaut et essai Premium privé facultatif avec sortie explicite.
 - Association des sorties aux séances, correction des statuts et aperçu des modifications de disponibilité avant archivage.
 - Consultation Strava préparée avec consentement, lecture à la demande et révocation. Activation soumise à la configuration du propriétaire.

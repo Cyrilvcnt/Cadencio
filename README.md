@@ -7,7 +7,7 @@ Cadencio est un carnet d’entraînement vélo. L’offre gratuite inclut le pre
 1. Fais un clic droit sur le ZIP, choisis **Extraire tout**, puis ouvre le dossier intérieur qui contient `package.json`.
 2. Double-clique sur `index.html` pour explorer la vitrine. La photo, les polices, le CSS et le JavaScript de présentation sont livrés avec des chemins relatifs. Le fichier classique `public-landing.js` contient les interactions de la vitrine.
 3. Installe Node.js LTS 22.13 ou plus récent depuis [nodejs.org](https://nodejs.org/fr/download). Double-clique sur **LANCER-CADENCIO.cmd** pour démarrer l’application et ouvrir le navigateur. Tu peux aussi ouvrir PowerShell ou l’invite de commandes dans le dossier qui contient `package.json` et exécuter directement `node scripts/dev.mjs`.
-4. Ouvre http://127.0.0.1:4173/. Conserve la fenêtre du serveur ouverte. Crée ton compte avec une adresse et un mot de passe de 12 à 128 caractères. Le lien de confirmation s’affiche dans la page en mode local. La connexion suivante utilise ton mot de passe. Un lien permet de récupérer l’accès.
+4. Ouvre http://127.0.0.1:4173/. Conserve la fenêtre du serveur ouverte. Indique ton adresse e-mail puis utilise le lien de connexion affiché dans la page en mode local. Le premier lien crée le compte ; les suivants retrouvent le même carnet.
 5. Arrête le serveur avec **Ctrl + C**. En cas de port déjà occupé, ferme la précédente instance ou utilise `node scripts/dev.mjs --port 4180`, puis ouvre http://127.0.0.1:4180/.
 
 Le lancement local utilise les modules intégrés à Node.js. Le paquet téléchargé inclut déjà le script de présentation compilé. Pour reconstruire les fichiers après modification ou préparer un hébergement, lance ces commandes dans le même dossier.
@@ -31,13 +31,13 @@ La V16 introduit une identité alpine bleu encre, cobalt et mandarine. Le tablea
 | Environnement | Identité | Stockage |
 | --- | --- | --- |
 | Aperçu privé Sites | Identité ChatGPT fournie par la plateforme | Base Cloudflare D1 du site |
-| Hébergement autonome | Adresse confirmée et mot de passe, ou lien de connexion | Base D1 reliée à cet hébergement |
+| Hébergement autonome | Adresse confirmée par un lien de connexion temporaire | Base D1 reliée à cet hébergement |
 | Serveur sur ordinateur | Même système de compte, liens d’essai affichés localement | Fichier `.local-data/cadencio.sqlite` |
 | Ancienne V13 | Compte créé dans le navigateur d’origine | Ancien stockage local du navigateur |
 
-La migration `0003_account_access.sql` est additive. Les identifiants des utilisateurs, les données sportives et les abonnements présents en V15 sont conservés. La table `users` garde l’identité et, pour les comptes autonomes utilisant un mot de passe, une empreinte PBKDF2-SHA512 avec sel aléatoire propre à chaque mot de passe. Un cookie HttpOnly et une empreinte de jeton côté serveur identifient la session. Les réinitialisations par lien invalident les sessions existantes. Les liens expirent après 15 minutes, les sessions autonomes après 30 jours. Le mode Sites ne stocke aucun mot de passe ChatGPT. Les anciens comptes par lien peuvent utiliser **Mot de passe oublié** pour définir leur premier mot de passe sur le même compte autonome.
+La migration `0003_account_access.sql` est additive. Les identifiants des utilisateurs, les données sportives et les abonnements présents en V15 sont conservés. Cadencio n’utilise plus ses colonnes historiques liées aux mots de passe : les anciennes empreintes sont effacées lors de la prochaine demande de lien. Un cookie HttpOnly et une empreinte de jeton côté serveur identifient la session. Les liens expirent après 15 minutes et sont utilisables une seule fois ; les sessions autonomes expirent après 30 jours.
 
-Les mots de passe ne sont jamais enregistrés en clair et ne peuvent pas être exportés. Leur empreinte salée reste dans la base privée D1, inaccessible depuis le navigateur et absente du dépôt GitHub. Cette base remplit le rôle du stockage caché côté serveur dans l’environnement Cloudflare.
+Aucun mot de passe n’est demandé, enregistré ou exporté. La base D1 conserve seulement l’adresse e-mail, les jetons temporaires sous forme d’empreinte, les sessions et les données du carnet.
 
 ### Export administrateur des utilisateurs
 
@@ -71,9 +71,9 @@ Dans **Mon programme → Adapter mes disponibilités**, le premier clic calcule 
 Le partage du site privé se règle dans Sites. Pour proposer des comptes Cadencio autonomes sur ton domaine, déploie ce projet dans Cloudflare Pages avec le Worker fourni.
 
 1. Dans ton compte Cloudflare, crée le projet Pages et une base D1 dédiée. Relie-la au Worker avec le nom de liaison `DB`. Pour une base neuve, applique les quatre fichiers de `drizzle/` dans l’ordre, avec `npx wrangler d1 execute NOM_DE_BASE --remote --file drizzle/NOM_DU_FICHIER.sql`. Sur une V15 existante, applique uniquement la nouvelle migration après sauvegarde. Les fichiers déjà appliqués ne doivent pas être rejoués.
-2. Configure `AUTH_MODE=email`, `SITE_ORIGIN` avec l’adresse HTTPS du site, `MAIL_FROM` avec l’expéditeur validé chez Resend, et les secrets `RESEND_API_KEY` et `RATE_LIMIT_SECRET`. Utilise un secret aléatoire long pour les limites par adresse IP. Les variables de production se règlent sur l’hébergement. Le fichier `.env.example` sert d’inventaire. Le serveur local garde ses propres valeurs de test.
+2. Configure `AUTH_MODE=email`, `SITE_ORIGIN` avec l’adresse HTTPS du site, `MAIL_FROM` avec l’expéditeur validé chez Resend, et les secrets `RESEND_API_KEY` et `RATE_LIMIT_SECRET`. Utilise un secret aléatoire long pour les limites par adresse IP. Les variables de production se règlent sur l’hébergement. Le fichier `.env.example` sert d’inventaire. Le serveur local garde ses propres valeurs de test. La connexion autonome fonctionne uniquement par lien e-mail.
 3. Utilise `npm run build` et le répertoire de sortie `dist/pages`. En déploiement direct, utilise `npx wrangler pages deploy dist/pages --project-name NOM_DU_PROJET`. Le mode `AUTH_MODE=sites` est réservé à la passerelle Sites de confiance.
-4. Configure ton domaine et le contact effectif de l’exploitant dans `PUBLIC_OPERATOR_NAME` et `PUBLIC_OPERATOR_EMAIL`. Complète les documents d’exploitation et teste l’e-mail d’inscription et de récupération depuis une boîte réelle. Active `SITE_PUBLIC=1` pour permettre l’indexation du domaine final.
+4. Configure ton domaine et le contact effectif de l’exploitant dans `PUBLIC_OPERATOR_NAME` et `PUBLIC_OPERATOR_EMAIL`. Complète les documents d’exploitation et teste la création puis la reconnexion par e-mail depuis une boîte réelle. Active `SITE_PUBLIC=1` pour permettre l’indexation du domaine final.
 
 Les identités Sites et e-mail sont distinctes, même avec une adresse identique. Pour transférer ton carnet entre elles, utilise la sauvegarde JSON depuis le profil.
 

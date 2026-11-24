@@ -79,16 +79,15 @@ export async function startSignIn(request, env, input) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM login_links WHERE expires_at <= ?").bind(now),
     env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
-    env.DB.prepare("DELETE FROM rate_limits WHERE expires_at <= ?").bind(now)
+    env.DB.prepare("DELETE FROM rate_limits WHERE expires_at <= ?").bind(now),
+    env.DB.prepare("UPDATE users SET password_hash=NULL WHERE password_hash IS NOT NULL"),
+    env.DB.prepare("UPDATE login_links SET pending_password=NULL, purpose='login' WHERE pending_password IS NOT NULL OR purpose<>'login'")
   ]);
-  const purpose = input.purpose === "register" ? "register" : input.purpose === "reset" ? "reset" : "login";
-  const pending = purpose === "register" ? await encodePassword(input.password) : null;
   const code = token();
   const tokenHash = await digest(code);
-  await env.DB.prepare("INSERT INTO login_links (token_hash,email,expires_at,purpose,pending_password) VALUES (?,?,?,?,?)").bind(tokenHash, email, now + 15 * 60_000, purpose, pending).run();
+  await env.DB.prepare("INSERT INTO login_links (token_hash,email,expires_at) VALUES (?,?,?)").bind(tokenHash, email, now + 15 * 60_000).run();
   const link = new URL("/auth/verification", env.LOCAL_PREVIEW === true ? request.url : env.SITE_ORIGIN);
   link.searchParams.set("code", code);
-  if (purpose === "reset") link.searchParams.set("action", "reset");
   if (env.LOCAL_PREVIEW === true) return {sent: true, localLink: link.href};
   if (link.protocol !== "https:") throw new HttpError(503, "La connexion par e-mail est indisponible.");
   let sent = false;
@@ -96,8 +95,8 @@ export async function startSignIn(request, env, input) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST", headers: {"Authorization": "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json"},
       body: JSON.stringify({
-        from: env.MAIL_FROM, to: [email], subject: purpose === "reset" ? "Choisir un nouveau mot de passe Cadencio" : purpose === "register" ? "Confirme ton adresse pour Cadencio" : "Ton lien de connexion Cadencio",
-        text: "Pour ouvrir ton espace Cadencio, utilise ce lien dans les 15 minutes :\n\n" + link.href + "\n\nTu peux ignorer ce message si tu n’as pas demandé de lien."
+        from: env.MAIL_FROM, to: [email], subject: "Ton lien de connexion Cadencio",
+        text: "Pour créer ou ouvrir ton espace Cadencio, utilise ce lien sécurisé dans les 15 minutes :\n\n" + link.href + "\n\nTu peux ignorer ce message si tu n’as pas demandé de lien."
       }),
       signal: AbortSignal.timeout(8000)
     });
@@ -111,20 +110,6 @@ export async function startSignIn(request, env, input) {
   return {sent: true};
 }
 
-const iterations = 210000;
-const validPassword = value => typeof value === "string" && [...value].length >= 12 && value.length <= 128;
-
-async function derivePassword(value, salt, rounds = iterations) {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(value), "PBKDF2", false, ["deriveBits"]);
-  return hex(await crypto.subtle.deriveBits({name:"PBKDF2", salt: Uint8Array.from(salt.match(/../g), pair => parseInt(pair,16)), iterations: rounds, hash:"SHA-512"}, key, 256));
-}
-
-async function encodePassword(value) {
-  if (!validPassword(value)) throw new HttpError(422, "Choisis un mot de passe de 12 à 128 caractères.");
-  const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-  return ["pbkdf2-sha512", iterations, salt, await derivePassword(value, salt)].join("$");
-}
-
 async function issueSession(request, env, userId) {
   const value = token();
   await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)")
@@ -132,50 +117,17 @@ async function issueSession(request, env, userId) {
   return sessionCookie(request, value, 30 * 24 * 60 * 60, env);
 }
 
-export async function passwordLogin(request, env, input) {
-  if (env.AUTH_MODE === "sites") throw new HttpError(403, "L’aperçu utilise l’identité ChatGPT.");
-  const email = emailAddress(input?.email);
-  if (!email || !validPassword(input?.password)) throw new HttpError(401, "Adresse ou mot de passe incorrect.");
-  await rateLimit(env.DB, "pw:" + await digest(email), 900, 12);
-  const ip = request.headers.get("CF-Connecting-IP");
-  if (ip && env.RATE_LIMIT_SECRET) await rateLimit(env.DB, "pw-ip:" + await digest(env.RATE_LIMIT_SECRET + ip), 900, 60);
-  const user = await env.DB.prepare("SELECT id,password_hash FROM users WHERE provider='email' AND subject=?").bind(email).first();
-  const parts = user?.password_hash?.split("$");
-  const storedIterations = Number(parts?.[1]);
-  const rounds = Number.isInteger(storedIterations) && storedIterations >= 100000 && storedIterations <= 1000000
-    ? storedIterations : iterations;
-  const result = await derivePassword(input.password, parts?.[2] || "00000000000000000000000000000000", rounds);
-  const expected = parts?.[3] || "0".repeat(64);
-  let difference = 0;
-  for (let i = 0; i < result.length; i++) difference |= result.charCodeAt(i) ^ expected.charCodeAt(i);
-  if (!parts || difference !== 0) throw new HttpError(401, "Adresse ou mot de passe incorrect.");
-  return issueSession(request, env, user.id);
-}
-
-export async function verifySignIn(request, env, code, newPassword = null) {
+export async function verifySignIn(request, env, code) {
   if (env.AUTH_MODE === "sites" || !/^[a-f0-9]{64}$/.test(code || "")) throw new HttpError(400, "Ce lien de connexion est invalide.");
   const hash = await digest(code);
-  const requestRow = await env.DB.prepare("SELECT purpose,pending_password FROM login_links WHERE token_hash=? AND expires_at>?").bind(hash, Date.now()).first();
-  if (requestRow?.purpose === "register") {
-    const [, , salt, expected] = requestRow.pending_password.split("$");
-    const rounds = Number(requestRow.pending_password.split("$")[1]);
-    if (!validPassword(newPassword) || await derivePassword(newPassword, salt, rounds) !== expected)
-      throw new HttpError(422,"Ressaisis le mot de passe choisi lors de ton inscription.");
-  }
-  const replacement = requestRow?.purpose === "reset" ? await encodePassword(newPassword) : null;
-  const row = await env.DB.prepare("DELETE FROM login_links WHERE token_hash=? AND expires_at>? RETURNING email,purpose,pending_password")
+  const row = await env.DB.prepare("DELETE FROM login_links WHERE token_hash=? AND expires_at>? RETURNING email")
     .bind(hash, Date.now()).first();
   if (!row) throw new HttpError(400, "Ce lien a expiré ou a déjà été utilisé.");
   const user = await ensureUser(env.DB, "email", row.email, row.email);
-  if (replacement) {
-    await env.DB.batch([
-      env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(replacement,user.id),
-      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
-      env.DB.prepare("DELETE FROM login_links WHERE email=?").bind(row.email)
-    ]);
-  } else if (row.purpose === "register" && row.pending_password) {
-    await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=? AND password_hash IS NULL").bind(row.pending_password, user.id).run();
-  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash=NULL WHERE id=?").bind(user.id),
+    env.DB.prepare("DELETE FROM login_links WHERE email=?").bind(row.email)
+  ]);
   return issueSession(request, env, user.id);
 }
 

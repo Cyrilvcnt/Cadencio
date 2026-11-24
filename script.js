@@ -52,7 +52,6 @@ import {escapeHtml, renderWorkout} from "./workout.js";
   let modalAction = null;
   let modalReturnFocus = null;
   let selectedProgramWeek = 1;
-  let authMode = "register";
   let revision = 0;
   let editCount = 0;
   let savedCount = 0;
@@ -1409,26 +1408,15 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     document.getElementById("auth-quickstart-panel").hidden = panelName !== "quickstart";
   }
 
-  function setAuthMode(mode) {
-    authMode = mode;
-    const register = mode === "register";
-    const link = mode === "link" || mode === "reset";
+  function renderAuth() {
+    const register = location.pathname === "/inscription";
     const sites = authConfig.mode === "sites";
-    document.getElementById("auth-title").textContent = sites ? "Ton espace Cadencio privé" : register ? "Créer mon compte" : mode==="reset" ? "Retrouver mon mot de passe" : mode==="link" ? "Connexion par lien" : "Me connecter";
-    document.getElementById("auth-intro").textContent = sites ? "Cet aperçu utilise ton identité ChatGPT. Sur la version autonome, le compte Cadencio utilise ton e-mail et ton mot de passe." : register ? "Choisis un mot de passe, puis confirme ton adresse pour ouvrir ton carnet." : link ? "Un lien personnel permet de confirmer ton adresse." : "Retrouve ton programme, tes objectifs et tes sorties.";
-    const pass=document.getElementById("auth-password");
-    pass.disabled=sites || link;
-    pass.value="";
-    pass.minLength=12;
-    pass.autocomplete=register?"new-password":"current-password";
-    document.getElementById("auth-password-field").hidden=sites || link;
-    document.getElementById("password-hint").hidden=!register;
-    document.getElementById("auth-recovery").hidden=sites || register || link;
-    document.querySelector(".auth-switch").hidden=sites;
-    document.getElementById("auth-submit").textContent=register?"Créer mon compte":link?"Recevoir le lien":"Me connecter";
-    document.getElementById("auth-submit").disabled=!authConfig.ready && mode!=="login";
-    document.getElementById("auth-switch-label").textContent = register || link ? "Tu as déjà un compte ?" : "Pas encore de compte ?";
-    document.getElementById("auth-switch-button").textContent = register || link ? "Se connecter" : "Créer un compte";
+    document.getElementById("auth-title").textContent = sites ? "Ton espace Cadencio privé" : register ? "Créer mon compte" : "Me connecter";
+    document.getElementById("auth-intro").textContent = sites
+      ? "Cet aperçu utilise ton identité ChatGPT. Sur la version autonome, Cadencio envoie un lien de connexion à ton adresse e-mail."
+      : "Entre ton adresse e-mail. Nous t’envoyons un lien sécurisé valable 15 minutes. Si tu es nouveau, ton compte sera créé après confirmation.";
+    document.getElementById("auth-submit").textContent="Recevoir mon lien sécurisé";
+    document.getElementById("auth-submit").disabled=!authConfig.ready;
     document.getElementById("auth-error").dataset.state = "error";
     document.getElementById("auth-error").textContent = !authConfig.ready ? "La connexion par e-mail est momentanément indisponible." : "";
     document.getElementById("auth-form").hidden = sites;
@@ -1460,7 +1448,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
   async function initialiseAccount() {
     try {
       authConfig = await api("/api/config");
-      setAuthMode(location.pathname === "/inscription" ? "register" : "login");
+      renderAuth();
       const result = await api("/api/account");
       acceptAccount(result);
       importCandidate = findLegacyState(currentUser.email);
@@ -1492,16 +1480,10 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       showAuthPanel("onboarding");
       if (importCandidate) document.getElementById("onboarding-import").hidden = false;
     } catch (error) {
-      setAuthMode(location.pathname === "/inscription" ? "register" : "login");
+      renderAuth();
       if (error.status !== 401) document.getElementById("auth-error").textContent = error.message;
     }
   }
-
-  document.getElementById("auth-switch-button").addEventListener("click", () => {
-    const mode = authMode === "login" ? "register" : "login";
-    history.replaceState(null, "", mode === "register" ? "/inscription" : "/connexion");
-    setAuthMode(mode);
-  });
 
   document.getElementById("auth-form").addEventListener("submit", async event => {
     event.preventDefault();
@@ -1513,15 +1495,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     localLink.hidden = true;
     submit.disabled = true;
     try {
-      const password=document.getElementById("auth-password").value;
-      if (authMode==="login") {
-        await api("/api/auth/password","POST",{email,password});
-        document.getElementById("auth-password").value="";
-        await initialiseAccount();
-        return;
-      }
-      const result = await api("/api/auth/link", "POST", {email,password:authMode==="register"?password:undefined,purpose:authMode});
-      document.getElementById("auth-password").value="";
+      const result = await api("/api/auth/link", "POST", {email});
       status.dataset.state = "success";
       status.textContent = result.localLink ? "Lien de connexion créé pour cet essai local." : "Vérifie ta boîte mail. Le lien est valable 15 minutes.";
       if (result.localLink) {
@@ -2027,7 +2001,6 @@ import {escapeHtml, renderWorkout} from "./workout.js";
   document.getElementById("progress-window").addEventListener("change",renderProgress);
   document.getElementById("activities-filter").addEventListener("input",renderActivities);
   document.getElementById("goal-type").addEventListener("change",syncGoalField);
-  document.querySelectorAll("[data-auth-mode]").forEach(b=>b.addEventListener("click",()=>setAuthMode(b.dataset.authMode)));
   document.getElementById("toggle-preview").addEventListener("click",async e=>{
     const button=e.currentTarget; button.disabled=true;
     try { if (!await syncAccountData()) return; acceptAccount(await api("/api/preview","POST",{enabled:!premiumPreview})); renderAll(); toast(premiumPreview?"Aperçu de test ouvert.":"Retour à l’offre gratuite."); }

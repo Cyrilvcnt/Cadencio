@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createHmac} from "node:crypto";
+import {readFile} from "node:fs/promises";
 import {createHandler} from "../server/index.js";
 import {localDatabase} from "../scripts/local-db.mjs";
 
@@ -32,6 +33,17 @@ async function account(app, cookie) {
   assert.equal(response.status, 200);
   return response.json();
 }
+
+test("the account screen only offers secure email links and uses the new logo", async () => {
+  const [html, client] = await Promise.all([
+    readFile(new URL("../app.html", import.meta.url), "utf8"),
+    readFile(new URL("../script.js", import.meta.url), "utf8")
+  ]);
+  assert.doesNotMatch(html, /type=["']password|auth-password|mot de passe/i);
+  assert.doesNotMatch(client, /api\/auth\/password|auth-password|PBKDF2/i);
+  assert.match(html, /cadencio-logo\.png/);
+  assert.match(client, /Recevoir mon lien sécurisé/);
+});
 
 test("authentication links allow 10 requests per email and 20 per IP each hour", async () => {
   const byEmail = harness({RATE_LIMIT_SECRET: "test-rate-limit-secret"});
@@ -185,28 +197,28 @@ test("free calendar edits persist per account and reject stale revisions and unk
   assert.equal((await free.request("/api/calendar", {method: "PATCH", cookie: signedIn.cookie, body: {revision: 0, sessionId, date}})).status, 404);
 });
 
-test("a verified password, recovery link and new session preserve an existing training account", async () => {
+test("magic links create or reopen the same account and remove legacy password hashes", async () => {
   const app=harness({PREMIUM_PREVIEW:"1"});
   const email="carnet@example.test";
-  const password="Premier mot de passe local";
-  const mail=async purpose=>{
-    const res=await app.request("/api/auth/link",{method:"POST",body:{email,password,purpose}});
+  const mail=async extra=>{
+    const res=await app.request("/api/auth/link",{method:"POST",body:{email,...extra}});
     assert.equal(res.status,200);
     return new URL((await res.json()).localLink).searchParams.get("code");
   };
-  const passwordSignIn=pass=>app.request("/api/auth/password",{method:"POST",body:{email,password:pass}});
-  const verify=(code,pass)=>app.request("/auth/verification",{method:"POST",body:new URLSearchParams({code,password:pass}).toString()});
-  let code=await mail("register");
-  assert.equal((await passwordSignIn(password)).status,401);
-  assert.equal((await verify(code,"Mot choisi ailleurs")).status,400);
-  let res=await verify(code,password);
+  const verify=code=>app.request("/auth/verification",{method:"POST",body:new URLSearchParams({code}).toString()});
+  let code=await mail({purpose:"register",password:"Ancien mot de passe ignoré"});
+  await app.DB.prepare("UPDATE login_links SET purpose='register',pending_password='legacy-pbkdf2-value'").run();
+  const page=await app.request("/auth/verification?code="+code);
+  assert.equal(page.status,200);
+  assert.doesNotMatch(await page.text(),/type="password"|mot de passe/i);
+  let res=await verify(code);
   assert.equal(res.status,303);
   let cookie=res.headers.get("set-cookie").split(";")[0];
   let a=await account(app,cookie);
   const id=a.user.id;
   assert.equal(a.data.premium,false);
   assert.equal(a.previewAvailable,true);
-  assert.equal((await app.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(id).first()).password_hash.startsWith("pbkdf2-sha512$210000$"),true);
+  assert.equal((await app.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(id).first()).password_hash,null);
   a.data.profile={...a.data.profile,name:"Lou",onboardingComplete:true};
   assert.equal((await app.request("/api/account",{method:"PUT",cookie,body:{data:a.data,revision:a.revision}})).status,200);
   assert.equal((await (await app.request("/api/preview",{method:"POST",cookie,body:{enabled:true}})).json()).premiumPreview,true);
@@ -214,18 +226,18 @@ test("a verified password, recovery link and new session preserve an existing tr
   await app.request("/api/preview",{method:"POST",cookie,body:{enabled:true}});
   await app.request("/api/auth/logout",{method:"POST",cookie});
   assert.equal((await app.request("/api/account",{cookie})).status,401);
-  res=await passwordSignIn(password);
+  assert.equal((await app.request("/api/auth/password",{method:"POST",body:{email,password:"ancien"}})).status,410);
+  await app.DB.prepare("UPDATE users SET password_hash='legacy-pbkdf2-value' WHERE id=?").bind(id).run();
+  code=await mail({purpose:"reset",password:"encore ignoré"});
+  assert.equal((await app.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(id).first()).password_hash,null);
+  res=await verify(code);
   cookie=res.headers.get("set-cookie").split(";")[0];
   a=await account(app,cookie);
   assert.equal(a.data.premium,false);assert.equal(a.user.id,id);assert.equal(a.data.profile.name,"Lou");
-  code=await mail("reset");
-  assert.equal((await verify(code,"Un second mot de passe")).status,303);
-  assert.equal((await passwordSignIn(password)).status,401);
-  assert.equal((await app.request("/api/account",{cookie})).status,401);
-  assert.equal((await passwordSignIn("Un second mot de passe")).status,200);
-  assert.equal((await verify(code,"Encore un mot de passe")).status,400);
+  assert.equal((await verify(code)).status,400);
   await app.DB.prepare("INSERT INTO subscriptions(id,user_id,customer_id,livemode,status,synced_at) VALUES (?,?,?,1,'active',1)").bind("sub_real_fixture",id,"cust_fixture").run();
-  res=await passwordSignIn("Un second mot de passe");
+  code=await mail();
+  res=await verify(code);
   a=await account(app,res.headers.get("set-cookie").split(";")[0]);
   assert.equal(a.data.premium,true);assert.equal(a.previewAvailable,false);assert.equal(a.premiumPreview,false);
 });

@@ -9,9 +9,9 @@
    Cadencio — Ton entraînement vélo
   </title>
     <meta name="robots" content="noindex"/>
-    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml"/>
+    <link rel="icon" href="/assets/cadencio-logo.png?v=2" type="image/png"/>
     <link rel="stylesheet" href="/workout.css"/>
-    <link rel="stylesheet" href="/style.css"/>
+    <link rel="stylesheet" href="/style.css?v=17"/>
 
  </head>
  <body>
@@ -27,23 +27,18 @@
     </section>
     <section class="auth-panel">
      <div class="auth-panel-inner" id="auth-account-panel">
-      <h2 id="auth-title">Crée ton compte</h2>
-      <p class="auth-intro" id="auth-intro">Utilise ton adresse e-mail pour recevoir un lien de connexion. Tu complèteras ensuite ton profil cycliste.</p>
+      <h2 id="auth-title">Créer mon compte</h2>
+      <p class="auth-intro" id="auth-intro">Entre ton adresse e-mail. Nous t’envoyons un lien sécurisé valable 15 minutes.</p>
       <form id="auth-form" class="auth-form-grid">
        <div class="field">
         <label for="auth-email">Adresse e-mail</label>
         <input id="auth-email" type="email" maxlength="254" autocomplete="email" placeholder="toi@exemple.fr" required>
        </div>
-       <div class="field" id="auth-password-field"><label for="auth-password">Mot de passe</label>
-        <input id="auth-password" type="password" maxlength="128" autocomplete="current-password" required>
-        <small id="password-hint">12 à 128 caractères.</small></div>
-       <button class="btn auth-submit" id="auth-submit" type="submit">Créer mon compte</button>
+       <button class="btn auth-submit" id="auth-submit" type="submit">Recevoir mon lien sécurisé</button>
       </form>
       <a id="sites-sign-in" class="btn auth-submit" href="/signin-with-chatgpt?return_to=%2Fmon-espace" target="_top" hidden>Continuer avec ChatGPT</a>
-      <p class="auth-error" id="auth-error" role="status"></p>
+      <p class="auth-error" id="auth-error" role="status" aria-live="polite"></p>
       <a id="local-auth-link" class="btn outline small" hidden>Ouvrir le lien de test</a>
-      <div id="auth-recovery" class="form-actions"><button type="button" class="text-link" data-auth-mode="reset">Mot de passe oublié</button><button type="button" class="text-link" data-auth-mode="link">Recevoir un lien de connexion</button></div>
-      <p class="auth-switch"><span id="auth-switch-label">Tu as déjà un compte ?</span><button id="auth-switch-button" type="button">Se connecter</button></p>
       <p class="auth-privacy"><a href="/">Retour à l’accueil</a> <span aria-hidden="true">·</span> <a href="/confidentialite">Confidentialité</a></p>
      </div>
      <div class="auth-panel-inner" id="auth-onboarding-panel" hidden>
@@ -1228,7 +1223,7 @@
     </div>
    </div>
   </div>
-  <script type="module" src="/script.js"></script>
+  <script type="module" src="/script.js?v=17"></script>
 
  </body>
 </html>

@@ -460,8 +460,6 @@ svg { display: block; width: 21px; height: 21px; fill: none; stroke: currentColo
 .auth-error { color: #953925; font-size: .94rem; margin: .55rem 0; }
 .auth-error:empty { display:none; }
 .auth-error[data-state="success"] { color: #225d48; }
-.auth-switch { margin-top: .75rem; color: var(--muted); }
-.auth-switch button { border: 0; background: transparent; color: var(--cobalt); font-weight: 750; text-decoration: underline; padding: .25rem; text-underline-offset: 3px; }
 .auth-privacy { font-size: .91rem; }
 .auth-submit { margin-top: .35rem; }
 .quickstart-choice { display: flex; gap: .55rem; align-items: center; padding: .62rem; text-align: left; border: 1px solid #c3cbd6; border-radius: 11px; background: #f7f9fd; }
@@ -617,7 +615,7 @@ h1, h2, h3, .stat-value, #timer-clock { font-variant-numeric: lining-nums; }
 .app-shell { grid-template-columns: 238px minmax(0, 1fr); }
 .sidebar { background: #fff; color: var(--ink); border-right: 1px solid #cdd9e7; }
 .brand { padding: .12rem .4rem .9rem; border-bottom: 1px solid var(--line); }
-.brand-mark { background: #2146a5 url(./assets/icon.svg) center/cover no-repeat; color: transparent; border-radius: 10px; }
+.brand-mark { background: transparent url(./assets/cadencio-logo.png?v=2) center/contain no-repeat; color: transparent; border-radius: 10px; }
 .brand-name, .mobile-brand { color: var(--ink); letter-spacing: -.07em; }
 .nav-list { gap: .31rem; }
 .nav-item { color: #405873; min-height: 47px; font-weight: 700; border-radius: 9px; }

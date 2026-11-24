@@ -15,7 +15,7 @@ npx wrangler d1 execute NOM_DE_LA_BASE --remote --file drizzle/0003_account_acce
 
 Sur une base déjà utilisée, sauvegarde-la et applique uniquement les migrations qui ne l’ont pas encore été. Ne rejoue pas un fichier SQL déjà appliqué.
 
-## 2. Activer les comptes par e-mail et mot de passe
+## 2. Activer les comptes par lien e-mail
 
 Ajoute ces variables dans **Workers & Pages → ton projet → Settings → Variables and Secrets**.
 
@@ -30,9 +30,7 @@ Ajoute ces variables dans **Workers & Pages → ton projet → Settings → Vari
 | `PUBLIC_OPERATOR_NAME` | texte | nom du responsable du site |
 | `PUBLIC_OPERATOR_EMAIL` | texte | adresse de contact |
 
-Le premier formulaire demande l’e-mail et un mot de passe. Cadencio envoie ensuite un lien pour confirmer l’adresse. Les connexions suivantes utilisent l’e-mail et le mot de passe. La récupération crée un lien temporaire qui invalide les anciennes sessions.
-
-Les mots de passe restent dans D1 sous forme d’empreintes PBKDF2-SHA512 salées. Aucun mot de passe lisible, fichier de mots de passe ou secret n’est présent dans GitHub ou envoyé au navigateur.
+Le formulaire demande uniquement l’adresse e-mail. Cadencio envoie un lien sécurisé à usage unique, valable 15 minutes. Le premier lien crée le compte ; les suivants rouvrent le même compte et retrouvent ses données. Aucun mot de passe n’est demandé ni conservé. Lors de la première demande après cette mise à jour, les anciennes empreintes éventuellement présentes sont effacées de D1.
 
 ## 3. Télécharger la liste des utilisateurs
 
@@ -64,7 +62,7 @@ Tu peux utiliser un partenaire direct avec `PUBLIC_SPONSOR_NAME`, `PUBLIC_SPONSO
 1. Vérifie que le déploiement Git Cloudflare utilise bien la branche `main` et le dossier `.`.
 2. Vérifie la liaison D1 `DB` et les quatre migrations.
 3. Ouvre `/inscription`, crée un compte et confirme l’e-mail réel.
-4. Déconnecte-toi, puis reconnecte-toi avec le mot de passe.
+4. Déconnecte-toi, puis demande un nouveau lien et vérifie que tu retrouves le même carnet.
 5. Ajoute une sortie, actualise la page et vérifie qu’elle reste présente.
 6. Télécharge l’export administrateur avec PowerShell.
 7. Quand AdSense est activé, ouvre `/ads.txt` et contrôle le bandeau sur téléphone et ordinateur.

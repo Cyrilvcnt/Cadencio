@@ -1,5 +1,5 @@
 import {stravaCommand, stravaReturn} from "./strava.js";
-import {authConfig, digest, logout, rateLimit, passwordLogin, startSignIn, userFromRequest, verifySignIn} from "./auth.js";
+import {authConfig, digest, logout, rateLimit, startSignIn, userFromRequest, verifySignIn} from "./auth.js";
 import {accountRow, accountUpdateStatement, decodeAccount, generateAccountPlan, HttpError, reviseAccountTarget, text, updateAccount, updateSchedule, updateSessionStatus, reviseAvailability} from "./data.js";
 import {activeSubscription, billingConfig, checkout, coach, portal, sponsorFor, updateFromStripe} from "./integrations.js";
 import {campaignFields} from "../marketing.js";
@@ -7,7 +7,7 @@ import {parisDate} from "../training.js";
 
 const types = {
   html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8",
-  svg: "image/svg+xml", webp: "image/webp", woff2: "font/woff2", zip: "application/zip"
+  svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2", zip: "application/zip"
 };
 
 const headers = {
@@ -141,7 +141,7 @@ async function routeAPI(request, env, url) {
   if (!env.DB) throw new HttpError(503, "La base de données Cadencio est indisponible.");
   if (method === "GET" && path === "/api/admin/users.csv") return adminExport(request, env);
   if (method === "POST" && path === "/api/auth/link") return json(await startSignIn(request, env, await requestJSON(request)));
-  if (method === "POST" && path === "/api/auth/password") return json({ok:true},200,{"Set-Cookie":await passwordLogin(request, env, await requestJSON(request))});
+  if (method === "POST" && path === "/api/auth/password") throw new HttpError(410, "La connexion par mot de passe a été remplacée par un lien sécurisé envoyé par e-mail.");
   if (method === "POST" && path === "/api/auth/logout") {
     const user = await userFromRequest(request, env);
     if (user) await env.DB.prepare("DELETE FROM premium_previews WHERE user_id=?").bind(user.id).run();
@@ -227,14 +227,12 @@ async function routeAPI(request, env, url) {
   return json(accountResponse({...row, revision: row.revision + 1}, next, user, env, preview, available));
 }
 
-function verificationPage(code, error = "", purpose = "login") {
+function verificationPage(code, error = "") {
   const valid = /^[a-f0-9]{64}$/.test(code || "");
-  const password = purpose !== "login";
   const form = valid ? '<form class="verify-form" method="post" action="/auth/verification"><input type="hidden" name="code" value="'+code+'">'+
-    (password ? '<label for="new-password">'+(purpose==="reset"?"Nouveau mot de passe":"Confirme le mot de passe choisi à l’inscription")+'</label><input id="new-password" name="password" type="password" minlength="12" maxlength="128" required autocomplete="'+(purpose==="reset"?"new-password":"current-password")+'"><small>12 à 128 caractères</small>' : "<p>Confirme la connexion pour ouvrir ton carnet.</p>")+
-    '<button class="button button-dark" type="submit">'+(purpose==="reset"?"Enregistrer et ouvrir mon espace":"Ouvrir mon espace")+'</button></form>'
+    '<p>Confirme ce lien pour créer ou ouvrir ton carnet Cadencio.</p><button class="button button-dark" type="submit">Ouvrir mon espace</button></form>'
     : '<a class="button button-dark" href="/connexion">Demander un nouveau lien</a>';
-  const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Connexion · Cadencio</title><link rel="stylesheet" href="/landing.css"></head><body><header class="site-header wrap"><a class="wordmark" href="/">Cadencio</a></header><main class="policy"><h1>'+ (purpose==="reset"?"Choisir mon mot de passe":"Confirmer mon adresse")+'</h1>'+(error?'<p role="alert">'+escape(error)+'</p>':'')+form+'</main></body></html>';
+  const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Connexion · Cadencio</title><link rel="icon" href="/assets/cadencio-logo.png?v=2" type="image/png"><link rel="stylesheet" href="/landing.css?v=17"></head><body><header class="site-header wrap"><a class="wordmark" href="/"><span class="mark" aria-hidden="true"></span>Cadencio</a></header><main class="policy"><h1>Confirmer la connexion</h1>'+(error?'<p role="alert">'+escape(error)+'</p>':'')+form+'</main></body></html>';
   return respond(html, error ? 400 : 200, {"Content-Type":types.html,"Referrer-Policy":"no-referrer"});
 }
 
@@ -330,20 +328,14 @@ export function createHandler(getAsset) {
       if (path === "/auth/verification") {
         if (request.method === "GET") {
           const code = url.searchParams.get("code") || "";
-          const entry = /^[a-f0-9]{64}$/.test(code) && env.DB && await env.DB.prepare("SELECT purpose FROM login_links WHERE token_hash=? AND expires_at>?").bind(await digest(code),Date.now()).first();
-          return entry ? verificationPage(code,"",entry.purpose) : verificationPage("","Ce lien a expiré ou a déjà été utilisé.");
+          const entry = /^[a-f0-9]{64}$/.test(code) && env.DB && await env.DB.prepare("SELECT token_hash FROM login_links WHERE token_hash=? AND expires_at>?").bind(await digest(code),Date.now()).first();
+          return entry ? verificationPage(code) : verificationPage("","Ce lien a expiré ou a déjà été utilisé.");
         }
         if (request.method === "POST") {
           requireSameOrigin(request);
           if (!env.DB) throw new HttpError(503, "La base de données Cadencio est indisponible.");
           const form = new URLSearchParams(await requestText(request, 2048));
-          let cookie;
-          try { cookie=await verifySignIn(request,env,form.get("code"),form.get("password")); }
-          catch (error) {
-            if (error.status!==422) throw error;
-            const entry=await env.DB.prepare("SELECT purpose FROM login_links WHERE token_hash=? AND expires_at>?").bind(await digest(form.get("code") || ""),Date.now()).first();
-            return verificationPage(entry ? form.get("code") : "",error.message,entry?.purpose);
-          }
+          const cookie=await verifySignIn(request,env,form.get("code"));
           return respond(null, 303, {Location: "/mon-espace", "Set-Cookie": cookie, "Referrer-Policy": "no-referrer"});
         }
         return respond(null, 405);
