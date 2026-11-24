@@ -71,12 +71,12 @@ export async function checkout(env, user) {
   const form = {
     mode: "subscription", success_url: done.href, cancel_url: cancel.href,
     client_reference_id: user.id, expires_at: String(attempt.expires_at), "line_items[0][price]": env.STRIPE_PRICE_ID, "line_items[0][quantity]": "1",
-    "subscription_data[metadata][cadens_user]": user.id,
-    "subscription_data[metadata][cadens_app]": "v14"
+    "subscription_data[metadata][cadencio_user]": user.id,
+    "subscription_data[metadata][cadencio_app]": "v14"
   };
   if (existing && /^cus_[A-Za-z0-9]+$/.test(existing.customer_id)) form.customer = existing.customer_id;
   else form.customer_email = user.email;
-  const key = "cadens-" + attempt.attempt_id;
+  const key = "cadencio-" + attempt.attempt_id;
   const result = await stripe(env, "checkout/sessions", form, key);
   const link = new URL(result.url || "https://invalid.invalid");
   if (link.origin !== "https://checkout.stripe.com") throw new HttpError(502, "Le lien Stripe est indisponible.");
@@ -124,9 +124,9 @@ export async function updateFromStripe(env, body, signature) {
   if (!/^sub_[A-Za-z0-9]+$/.test(id || "")) return {handled: false};
   const fetchedAt = Date.now();
   const subscription = await stripe(env, "subscriptions/" + id);
-  const userId = subscription.metadata?.cadens_user;
-  const fromCadens = subscription.metadata?.cadens_app === "v14";
-  if (!fromCadens || subscription.livemode !== (mode === "live") || !knownStripeStatus.has(subscription.status)
+  const userId = subscription.metadata?.cadencio_user;
+  const fromCadencio = subscription.metadata?.cadencio_app === "v14";
+  if (!fromCadencio || subscription.livemode !== (mode === "live") || !knownStripeStatus.has(subscription.status)
     || !/^cus_[A-Za-z0-9]+$/.test(subscription.customer || "")) return {handled: false};
   const offer = subscription.items?.data?.some(item => item.price?.id === env.STRIPE_PRICE_ID);
   const status = offer || !entitled.has(subscription.status) ? subscription.status : "canceled";
@@ -152,7 +152,7 @@ export async function coach(env, user, feedback, status, targetType) {
   const choices = status === "out" ? ["objectif", "rythme"] : ["fatigue", "effort", "effort_speed"].includes(feedback)
     ? ["recuperation", "comparaison"] : ["comparaison", "progression", "rythme"];
   const model = text(env.GEMINI_MODEL || "gemini-3.1-flash-lite", 70);
-  if (!/^[a-z0-9-]+$/.test(model)) return {source: "cadens", advice: coachTopics[fallback]};
+  if (!/^[a-z0-9-]+$/.test(model)) return {source: "cadencio", advice: coachTopics[fallback]};
   const prompt = "Choisis le sujet d’un rappel déjà écrit pour une app de cyclisme. "
     + "Catégorie de préparation : " + (status || "general") + ". Catégorie du retour : " + (feedback || "pending")
     + ". Type de cap : " + (targetType || "general") + ". Sujets proposés : " + choices.join(", ") + ".";
@@ -170,7 +170,7 @@ export async function coach(env, user, feedback, status, targetType) {
       if (choices.includes(topic)) return {source: "gemini", advice: coachTopics[topic]};
     }
   } catch {}
-  return {source: "cadens", advice: coachTopics[fallback]};
+  return {source: "cadencio", advice: coachTopics[fallback]};
 }
 
 export function sponsorFor(env) {

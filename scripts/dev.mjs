@@ -15,7 +15,7 @@ const {values} = parseArgs({options: {
 }});
 const runtime = new URL("../.local-data/", import.meta.url);
 await mkdir(runtime, {recursive: true});
-const db = localDatabase(new URL("cadens.sqlite", runtime));
+const db = localDatabase(new URL("cadencio.sqlite", runtime));
 const env = {DB: db, LOCAL_PREVIEW: true, PREMIUM_PREVIEW: values["premium-preview"] ? "1" : "0"};
 const root = new URL("../", import.meta.url);
 const handler = createHandler(async path => {
@@ -45,7 +45,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(Number(values.port), values.host, () => {
   const address = "http://" + values.host + ":" + values.port;
-  console.log("Cadens en local sur " + address);
+  console.log("Cadencio en local sur " + address);
   if (values.open && process.platform === "win32") {
     const opener=spawn("rundll32.exe", ["url.dll,FileProtocolHandler",address], {detached:true,stdio:"ignore"});
     opener.on("error",()=>console.log("Ouvre cette adresse dans ton navigateur."));

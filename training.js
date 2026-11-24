@@ -62,7 +62,7 @@ function buildBasePlan(profile, capacity) {
   const requestedDuration = clamp(profile.duration, 30, 210);
   const maximumDuration = getMaximumRideDuration(profile.level);
   const baseDuration = capacity.startMinutes;
-  const planId = `cadens-${crypto.randomUUID()}`;
+  const planId = `cadencio-${crypto.randomUUID()}`;
   const weeks = [];
 
   // Les séances restent sans jour imposé : chacun les place selon ses disponibilités.

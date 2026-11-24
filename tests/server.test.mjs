@@ -74,7 +74,7 @@ test("one-time authentication, account isolation, conflict detection and deletio
 test("Stripe sandbox only unlocks a verified subscription for the right account", async () => {
   const secret = "whsec_local_test";
   const app = harness({BILLING_MODE: "test", STRIPE_SECRET_KEY: "sk_test_development", STRIPE_WEBHOOK_SECRET: secret,
-    STRIPE_PRICE_ID: "price_123", SITE_ORIGIN: "https://cadens.example.test"});
+    STRIPE_PRICE_ID: "price_123", SITE_ORIGIN: "https://cadencio.example.test"});
   const user = await login(app, "test@example.test");
   const owner = await account(app, user.cookie);
   assert.equal(owner.billingMode, "test");
@@ -89,12 +89,12 @@ test("Stripe sandbox only unlocks a verified subscription for the right account"
   globalThis.fetch = async (url, options) => {
     if (url === "https://api.stripe.com/v1/checkout/sessions") {
       numberOfCheckouts += 1;
-      assert.match(options.headers["Idempotency-Key"], /^cadens-/);
+      assert.match(options.headers["Idempotency-Key"], /^cadencio-/);
       assert.ok(Number(options.body.get("expires_at")) > stamp);
       return Response.json({url: "https://checkout.stripe.com/c/pay/cs_test_sandbox"});
     }
     assert.equal(url, "https://api.stripe.com/v1/subscriptions/sub_Sandbox");
-    return Response.json({status, livemode: false, customer: "cus_Sandbox", metadata: {cadens_user: owner.user.id, cadens_app: "v14"},
+    return Response.json({status, livemode: false, customer: "cus_Sandbox", metadata: {cadencio_user: owner.user.id, cadencio_app: "v14"},
       items: {data: [{price: {id: "price_123"}}]}});
   };
   try {
@@ -214,7 +214,7 @@ test("the protected administrator export contains account data without passwords
   assert.equal((await app.request("/api/admin/users.csv")).status, 401);
   const exportFile = await app.request("/api/admin/users.csv", {headers:{Authorization:"Bearer " + secret}});
   assert.equal(exportFile.status, 200);
-  assert.match(exportFile.headers.get("content-disposition"), /cadens-utilisateurs-/);
+  assert.match(exportFile.headers.get("content-disposition"), /cadencio-utilisateurs-/);
   const csv = await exportFile.text();
   assert.match(csv, /export@example\.test/);
   assert.match(csv, /Élodie/);

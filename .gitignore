@@ -7,6 +7,6 @@ dist/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
-cadens-utilisateurs-*.csv
+cadencio-utilisateurs-*.csv
 
 dist-source.zip

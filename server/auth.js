@@ -1,7 +1,7 @@
 import {HttpError, text} from "./data.js";
 
 const DAY_MS = 86_400_000;
-const cookieName = "cadens_session";
+const cookieName = "cadencio_session";
 const encoder = new TextEncoder();
 
 function hex(bytes) {
@@ -94,8 +94,8 @@ export async function startSignIn(request, env, input) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST", headers: {"Authorization": "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json"},
       body: JSON.stringify({
-        from: env.MAIL_FROM, to: [email], subject: purpose === "reset" ? "Choisir un nouveau mot de passe Cadens" : purpose === "register" ? "Confirme ton adresse pour Cadens" : "Ton lien de connexion Cadens",
-        text: "Pour ouvrir ton espace Cadens, utilise ce lien dans les 15 minutes :\n\n" + link.href + "\n\nTu peux ignorer ce message si tu n’as pas demandé de lien."
+        from: env.MAIL_FROM, to: [email], subject: purpose === "reset" ? "Choisir un nouveau mot de passe Cadencio" : purpose === "register" ? "Confirme ton adresse pour Cadencio" : "Ton lien de connexion Cadencio",
+        text: "Pour ouvrir ton espace Cadencio, utilise ce lien dans les 15 minutes :\n\n" + link.href + "\n\nTu peux ignorer ce message si tu n’as pas demandé de lien."
       }),
       signal: AbortSignal.timeout(8000)
     });

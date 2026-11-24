@@ -73,6 +73,6 @@ export function installStrava(api,confirm,toast) {
   }
   el("strava-connect").addEventListener("click",()=>run("connect"));
   el("strava-view").addEventListener("click",()=>run("view"));
-  el("strava-disconnect").addEventListener("click",()=>confirm("Déconnecter Strava ?","L’accès aux sorties Strava sera révoqué. Tes sorties saisies dans Cadens restent dans ton carnet.","Déconnecter",()=>run("disconnect")));
+  el("strava-disconnect").addEventListener("click",()=>confirm("Déconnecter Strava ?","L’accès aux sorties Strava sera révoqué. Tes sorties saisies dans Cadencio restent dans ton carnet.","Déconnecter",()=>run("disconnect")));
   return load;
 }

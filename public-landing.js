@@ -1,7 +1,7 @@
 (() => {
   // marketing.js
-  var preferenceKey = "cadens-campaign-permission";
-  var visitKey = "cadens-campaign-visit";
+  var preferenceKey = "cadencio-campaign-permission";
+  var visitKey = "cadencio-campaign-visit";
   var allowedSources = /* @__PURE__ */ new Set(["google", "instagram", "strava", "club"]);
   var allowedCampaigns = /* @__PURE__ */ new Set(["recherche_velo", "sorties_longues", "lancement", "club_pilote"]);
   function campaignFields(source, campaign) {

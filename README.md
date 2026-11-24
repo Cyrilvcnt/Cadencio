@@ -1,12 +1,12 @@
-# Cadens V16
+# Cadencio V16
 
-Cadens est un carnet d’entraînement vélo. L’offre gratuite inclut le premier programme, son adaptation, la planification des séances, un objectif actif et un mois d’historique détaillé. Les comptes ayant déjà davantage de données les conservent. Premium ajoute les cycles supplémentaires, jusqu’à dix objectifs actifs, douze mois d’historique détaillé, les comparaisons, le minuteur et les exports de planning, de programme et de sorties.
+Cadencio est un carnet d’entraînement vélo. L’offre gratuite inclut le premier programme, son adaptation, la planification des séances, un objectif actif et un mois d’historique détaillé. Les comptes ayant déjà davantage de données les conservent. Premium ajoute les cycles supplémentaires, jusqu’à dix objectifs actifs, douze mois d’historique détaillé, les comparaisons, le minuteur et les exports de planning, de programme et de sorties.
 
 ## Installation sous Windows
 
 1. Fais un clic droit sur le ZIP, choisis **Extraire tout**, puis ouvre le dossier intérieur qui contient `package.json`.
 2. Double-clique sur `index.html` pour explorer la vitrine. La photo, les polices, le CSS et le JavaScript de présentation sont livrés avec des chemins relatifs. Le fichier classique `public-landing.js` contient les interactions de la vitrine.
-3. Installe Node.js LTS 22.13 ou plus récent depuis [nodejs.org](https://nodejs.org/fr/download). Double-clique sur **LANCER-CADENS.cmd** pour démarrer l’application et ouvrir le navigateur. Tu peux aussi ouvrir PowerShell ou l’invite de commandes dans le dossier qui contient `package.json` et exécuter directement `node scripts/dev.mjs`.
+3. Installe Node.js LTS 22.13 ou plus récent depuis [nodejs.org](https://nodejs.org/fr/download). Double-clique sur **LANCER-CADENCIO.cmd** pour démarrer l’application et ouvrir le navigateur. Tu peux aussi ouvrir PowerShell ou l’invite de commandes dans le dossier qui contient `package.json` et exécuter directement `node scripts/dev.mjs`.
 4. Ouvre http://127.0.0.1:4173/. Conserve la fenêtre du serveur ouverte. Crée ton compte avec une adresse et un mot de passe de 12 à 128 caractères. Le lien de confirmation s’affiche dans la page en mode local. La connexion suivante utilise ton mot de passe. Un lien permet de récupérer l’accès.
 5. Arrête le serveur avec **Ctrl + C**. En cas de port déjà occupé, ferme la précédente instance ou utilise `node scripts/dev.mjs --port 4180`, puis ouvre http://127.0.0.1:4180/.
 
@@ -32,7 +32,7 @@ La V16 introduit une identité alpine bleu encre, cobalt et mandarine. Le tablea
 | --- | --- | --- |
 | Aperçu privé Sites | Identité ChatGPT fournie par la plateforme | Base Cloudflare D1 du site |
 | Hébergement autonome | Adresse confirmée et mot de passe, ou lien de connexion | Base D1 reliée à cet hébergement |
-| Serveur sur ordinateur | Même système de compte, liens d’essai affichés localement | Fichier `.local-data/cadens.sqlite` |
+| Serveur sur ordinateur | Même système de compte, liens d’essai affichés localement | Fichier `.local-data/cadencio.sqlite` |
 | Ancienne V13 | Compte créé dans le navigateur d’origine | Ancien stockage local du navigateur |
 
 La migration `0003_account_access.sql` est additive. Les identifiants des utilisateurs, les données sportives et les abonnements présents en V15 sont conservés. La table `users` garde l’identité et, pour les comptes autonomes utilisant un mot de passe, une empreinte PBKDF2-SHA512 avec sel aléatoire propre à chaque mot de passe. Un cookie HttpOnly et une empreinte de jeton côté serveur identifient la session. Les réinitialisations par lien invalident les sessions existantes. Les liens expirent après 15 minutes, les sessions autonomes après 30 jours. Le mode Sites ne stocke aucun mot de passe ChatGPT. Les anciens comptes par lien peuvent utiliser **Mot de passe oublié** pour définir leur premier mot de passe sur le même compte autonome.
@@ -47,7 +47,7 @@ Sous PowerShell, utilise cette commande en remplaçant le domaine et le secret.
 
 ```powershell
 $headers = @{ Authorization = "Bearer VOTRE_SECRET_ADMIN_LONG" }
-Invoke-WebRequest -Uri "https://votre-domaine.fr/api/admin/users.csv" -Headers $headers -OutFile "cadens-utilisateurs.csv"
+Invoke-WebRequest -Uri "https://votre-domaine.fr/api/admin/users.csv" -Headers $headers -OutFile "cadencio-utilisateurs.csv"
 ```
 
 Dans D1, `training_accounts` contient profil, cycle, archives, séances datées, sorties et objectifs par utilisateur. Une vérification de révision protège les modifications entre appareils. Le volume total des données d’entraînement est limité à 1,75 Mo par compte. Le navigateur conserve la session et, avec accord, les préférences liées aux campagnes. Effacer les cookies ferme la session. Sur le même serveur et avec la même identité, les données sont retrouvées après reconnexion. Pour V13, exporte depuis le navigateur d’origine avant d’effacer ses données.
@@ -62,13 +62,13 @@ En V15, `PREMIUM_PREVIEW=1` ouvrait automatiquement les outils. En V16, ce régl
 
 Le programme tient compte du niveau, du temps disponible, de la fréquence, du cap et de la date éventuelle. Les cycles couvrent au maximum seize semaines. Pour une échéance plus lointaine, choisis un cap intermédiaire. Les phases de travail et de récupération sont chronométrées individuellement, avec une présentation groupée pour les répétitions identiques. On peut rouler à l’aide de son souffle et de son ressenti.
 
-Le moteur Cadens utilise le ressenti déclaré pour ajuster une prochaine sortie. Il compare les vitesses quand au moins trois sorties antérieures, sur une période de 90 jours, sont comparables en pratique, durée, terrain et conditions. Il tient compte de baisses répétées ou de retours faciles successifs. Le bilan du cap distingue cible atteinte, objectif envisageable, repères insuffisants et cap hors de portée au rythme actuel. Il s’agit d’une estimation. La durée réellement roulée et la distance renseignée servent au calcul de la vitesse moyenne. Une sortie dont la distance est inconnue reste enregistrable avec son temps et son ressenti.
+Le moteur Cadencio utilise le ressenti déclaré pour ajuster une prochaine sortie. Il compare les vitesses quand au moins trois sorties antérieures, sur une période de 90 jours, sont comparables en pratique, durée, terrain et conditions. Il tient compte de baisses répétées ou de retours faciles successifs. Le bilan du cap distingue cible atteinte, objectif envisageable, repères insuffisants et cap hors de portée au rythme actuel. Il s’agit d’une estimation. La durée réellement roulée et la distance renseignée servent au calcul de la vitesse moyenne. Une sortie dont la distance est inconnue reste enregistrable avec son temps et son ressenti.
 
 Dans **Mon programme → Adapter mes disponibilités**, le premier clic calcule un aperçu chiffré des changements. La confirmation adapte les séances libres à venir et archive le plan précédent. Les séances déjà datées ou réalisées gardent leur place. La création d’un nouveau cycle Premium demande également confirmation.
 
 ## Hébergement autonome sans ChatGPT
 
-Le partage du site privé se règle dans Sites. Pour proposer des comptes Cadens autonomes sur ton domaine, déploie ce projet dans Cloudflare Pages avec le Worker fourni.
+Le partage du site privé se règle dans Sites. Pour proposer des comptes Cadencio autonomes sur ton domaine, déploie ce projet dans Cloudflare Pages avec le Worker fourni.
 
 1. Dans ton compte Cloudflare, crée le projet Pages et une base D1 dédiée. Relie-la au Worker avec le nom de liaison `DB`. Pour une base neuve, applique les quatre fichiers de `drizzle/` dans l’ordre, avec `npx wrangler d1 execute NOM_DE_BASE --remote --file drizzle/NOM_DU_FICHIER.sql`. Sur une V15 existante, applique uniquement la nouvelle migration après sauvegarde. Les fichiers déjà appliqués ne doivent pas être rejoués.
 2. Configure `AUTH_MODE=email`, `SITE_ORIGIN` avec l’adresse HTTPS du site, `MAIL_FROM` avec l’expéditeur validé chez Resend, et les secrets `RESEND_API_KEY` et `RATE_LIMIT_SECRET`. Utilise un secret aléatoire long pour les limites par adresse IP. Les variables de production se règlent sur l’hébergement. Le fichier `.env.example` sert d’inventaire. Le serveur local garde ses propres valeurs de test.
@@ -79,9 +79,9 @@ Les identités Sites et e-mail sont distinctes, même avec une adresse identique
 
 ## Connexion Strava facultative
 
-La vue gratuite consulte à la demande les sorties vélo des 30 derniers jours, dans la limite des 300 dernières activités renvoyées. Elle demande `activity:read` et respecte les activités accessibles avec ce consentement. Les sorties « Moi uniquement » nécessiteraient une autorisation plus large. La vue déduplique par identifiant Strava et date la dernière lecture. Aucune activité API n’est copiée dans l’historique, les graphiques, Gemini ou les exports Cadens. Le serveur conserve seulement le lien d’autorisation, ses dates et les jetons chiffrés AES-GCM. Une déconnexion révoque le jeton chez Strava. L’ajout manuel reste disponible.
+La vue gratuite consulte à la demande les sorties vélo des 30 derniers jours, dans la limite des 300 dernières activités renvoyées. Elle demande `activity:read` et respecte les activités accessibles avec ce consentement. Les sorties « Moi uniquement » nécessiteraient une autorisation plus large. La vue déduplique par identifiant Strava et date la dernière lecture. Aucune activité API n’est copiée dans l’historique, les graphiques, Gemini ou les exports Cadencio. Le serveur conserve seulement le lien d’autorisation, ses dates et les jetons chiffrés AES-GCM. Une déconnexion révoque le jeton chez Strava. L’ajout manuel reste disponible.
 
-1. Depuis le compte Strava du propriétaire, crée une application dans les [paramètres API](https://www.strava.com/settings/api). La création nécessite un abonnement développeur éligible chez Strava. Déclare ton domaine HTTPS de rappel. Le retour OAuth de Cadens est `https://TON-DOMAINE/auth/strava`.
+1. Depuis le compte Strava du propriétaire, crée une application dans les [paramètres API](https://www.strava.com/settings/api). La création nécessite un abonnement développeur éligible chez Strava. Déclare ton domaine HTTPS de rappel. Le retour OAuth de Cadencio est `https://TON-DOMAINE/auth/strava`.
 2. Ajoute les secrets serveur `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` et `STRAVA_TOKEN_KEY`. Pour générer la clé AES de 32 octets, utilise `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Conserve-la dans le gestionnaire de secrets de l’hébergeur. Changer cette clé exige de gérer les liaisons existantes.
 3. Sur ton domaine autonome, connecte d’abord le compte développeur depuis **Profil → Activités Strava**. Essaye une lecture puis une révocation. Strava limite initialement la capacité de l’application. Le tableau de bord permet une extension jusqu’à dix athlètes, puis Strava examine les demandes plus larges.
 4. Pour recevoir aussi les révocations initiées dans Strava, configure `STRAVA_CALLBACK_KEY` et `STRAVA_VERIFY_TOKEN` avec deux secrets aléatoires distincts de 32 caractères minimum. Enregistre auprès de Strava un abonnement webhook au rappel HTTPS public `/notifications/strava/VALEUR_DE_STRAVA_CALLBACK_KEY`, avec le jeton de vérification. Renseigne l’identifiant retourné dans `STRAVA_SUBSCRIPTION_ID`. La route confirme le challenge et retire la liaison lors d’un événement de révocation valide. Aucune donnée de sortie n’est conservée après la consultation.

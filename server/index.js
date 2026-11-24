@@ -66,7 +66,7 @@ async function adminExport(request, env) {
   const csv = "\uFEFF" + [columns, ...rows].map(row => row.map(csvCell).join(";")).join("\r\n") + "\r\n";
   return respond(csv, 200, {
     "Content-Type": "text/csv; charset=utf-8",
-    "Content-Disposition": 'attachment; filename="cadens-utilisateurs-' + parisDate() + '.csv"'
+    "Content-Disposition": 'attachment; filename="cadencio-utilisateurs-' + parisDate() + '.csv"'
   });
 }
 
@@ -100,7 +100,7 @@ async function requestJSON(request, max = 4096) {
 
 function requireSameOrigin(request) {
   if (request.headers.get("Origin") !== new URL(request.url).origin) {
-    throw new HttpError(403, "Cette action doit être lancée depuis Cadens.");
+    throw new HttpError(403, "Cette action doit être lancée depuis Cadencio.");
   }
 }
 
@@ -138,7 +138,7 @@ async function routeAPI(request, env, url) {
   const method = request.method;
   if (method !== "GET" && path !== "/api/stripe/webhook") requireSameOrigin(request);
   if (method === "GET" && path === "/api/config") return json(authConfig(env));
-  if (!env.DB) throw new HttpError(503, "La base de données Cadens est indisponible.");
+  if (!env.DB) throw new HttpError(503, "La base de données Cadencio est indisponible.");
   if (method === "GET" && path === "/api/admin/users.csv") return adminExport(request, env);
   if (method === "POST" && path === "/api/auth/link") return json(await startSignIn(request, env, await requestJSON(request)));
   if (method === "POST" && path === "/api/auth/password") return json({ok:true},200,{"Set-Cookie":await passwordLogin(request, env, await requestJSON(request))});
@@ -234,7 +234,7 @@ function verificationPage(code, error = "", purpose = "login") {
     (password ? '<label for="new-password">'+(purpose==="reset"?"Nouveau mot de passe":"Confirme le mot de passe choisi à l’inscription")+'</label><input id="new-password" name="password" type="password" minlength="12" maxlength="128" required autocomplete="'+(purpose==="reset"?"new-password":"current-password")+'"><small>12 à 128 caractères</small>' : "<p>Confirme la connexion pour ouvrir ton carnet.</p>")+
     '<button class="button button-dark" type="submit">'+(purpose==="reset"?"Enregistrer et ouvrir mon espace":"Ouvrir mon espace")+'</button></form>'
     : '<a class="button button-dark" href="/connexion">Demander un nouveau lien</a>';
-  const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Connexion · Cadens</title><link rel="stylesheet" href="/landing.css"></head><body><header class="site-header wrap"><a class="wordmark" href="/">Cadens</a></header><main class="policy"><h1>'+ (purpose==="reset"?"Choisir mon mot de passe":"Confirmer mon adresse")+'</h1>'+(error?'<p role="alert">'+escape(error)+'</p>':'')+form+'</main></body></html>';
+  const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Connexion · Cadencio</title><link rel="stylesheet" href="/landing.css"></head><body><header class="site-header wrap"><a class="wordmark" href="/">Cadencio</a></header><main class="policy"><h1>'+ (purpose==="reset"?"Choisir mon mot de passe":"Confirmer mon adresse")+'</h1>'+(error?'<p role="alert">'+escape(error)+'</p>':'')+form+'</main></body></html>';
   return respond(html, error ? 400 : 200, {"Content-Type":types.html,"Referrer-Policy":"no-referrer"});
 }
 
@@ -243,7 +243,7 @@ const operator = (env) => {
   const name = text(env.PUBLIC_OPERATOR_NAME, 120);
   const email = text(env.PUBLIC_OPERATOR_EMAIL, 254);
   return name && /^\S+@\S+\.\S+$/.test(email)
-    ? "<p>Responsable de Cadens : " + escape(name) + '. Pour exercer tes droits, écris à <a href="mailto:' + escape(email) + '">' + escape(email) + "</a>.</p>"
+    ? "<p>Responsable de Cadencio : " + escape(name) + '. Pour exercer tes droits, écris à <a href="mailto:' + escape(email) + '">' + escape(email) + "</a>.</p>"
     : "<p>Cette version de prévisualisation est réservée aux essais.</p>";
 };
 
@@ -272,11 +272,11 @@ async function staticPage(request, env, url, getAsset) {
     return respond('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + escape(origin) + '/</loc></url></urlset>', 200,
       {"Content-Type": "application/xml; charset=utf-8"});
   }
-  if (["/sources/cadens-v16.zip", "/sources/cadens-v15.zip", "/sources/cadens-v14.zip"].includes(url.pathname)) {
+  if (["/sources/cadencio-v16.zip", "/sources/cadencio-v15.zip", "/sources/cadencio-v14.zip"].includes(url.pathname)) {
     if (env.SHOW_SOURCE_ARCHIVE !== "1" || env.AUTH_MODE !== "sites" || !request.headers.get("oai-authenticated-user-id")) return respond(null, 404);
     const archive = await getAsset("/sources.zip");
     return archive ? respond(request.method === "HEAD" ? null : archive, 200, {
-      "Content-Type": types.zip, "Content-Disposition": 'attachment; filename="cadens-v16.zip"'
+      "Content-Type": types.zip, "Content-Disposition": 'attachment; filename="cadencio-v16.zip"'
     }) : respond(null, 404);
   }
   const file = url.pathname === "/" ? "/index.html" : appPaths.has(url.pathname) ? "/app.html"
@@ -290,7 +290,7 @@ async function staticPage(request, env, url, getAsset) {
     const meta = indexable ? '<link rel="canonical" href="' + escape(origin) + '/"><meta property="og:url" content="' + escape(origin) + '/">' : '<meta name="robots" content="noindex">';
     const social = origin ? '<meta property="og:image" content="' + escape(origin) + '/assets/cols-alpins.webp"><meta name="twitter:card" content="summary_large_image">' : "";
     const sourceLink = env.SHOW_SOURCE_ARCHIVE === "1" && env.AUTH_MODE === "sites" && request.headers.get("oai-authenticated-user-id")
-      ? '<a href="/sources/cadens-v16.zip" download>Télécharger les sources</a>' : "";
+      ? '<a href="/sources/cadencio-v16.zip" download>Télécharger les sources</a>' : "";
     content = new TextDecoder().decode(content).replace("<!-- SITE_META -->", meta + social).replace("<!-- PRIVATE_SOURCE_LINK -->", sourceLink);
   }
   if (file === "/privacy.html") content = new TextDecoder().decode(content).replace("<!-- OPERATOR -->", operator(env));
@@ -335,7 +335,7 @@ export function createHandler(getAsset) {
         }
         if (request.method === "POST") {
           requireSameOrigin(request);
-          if (!env.DB) throw new HttpError(503, "La base de données Cadens est indisponible.");
+          if (!env.DB) throw new HttpError(503, "La base de données Cadencio est indisponible.");
           const form = new URLSearchParams(await requestText(request, 2048));
           let cookie;
           try { cookie=await verifySignIn(request,env,form.get("code"),form.get("password")); }
@@ -351,8 +351,8 @@ export function createHandler(getAsset) {
       return await staticPage(request, env, url, getAsset);
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500;
-      const message = error instanceof HttpError ? error.message : "Cadens est momentanément indisponible. Réessaie dans quelques instants.";
-      if (status === 500) console.error("Cadens request failed", error.name);
+      const message = error instanceof HttpError ? error.message : "Cadencio est momentanément indisponible. Réessaie dans quelques instants.";
+      if (status === 500) console.error("Cadencio request failed", error.name);
       if (path === "/auth/verification") return verificationPage("", message);
       return json({error: message}, status);
     }
