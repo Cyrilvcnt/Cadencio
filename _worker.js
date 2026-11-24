@@ -1695,7 +1695,6 @@ function createHandler(getAsset) {
           return entry ? verificationPage(code) : verificationPage("", "Ce lien a expir\xE9 ou a d\xE9j\xE0 \xE9t\xE9 utilis\xE9.");
         }
         if (request.method === "POST") {
-          requireSameOrigin(request);
           if (!env.DB) throw new HttpError(503, "La base de donn\xE9es Cadencio est indisponible.");
           const form = new URLSearchParams(await requestText(request, 2048));
           const cookie = await verifySignIn(request, env, form.get("code"));

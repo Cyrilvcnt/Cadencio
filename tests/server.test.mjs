@@ -11,9 +11,9 @@ function harness(extra = {}) {
   const DB = localDatabase();
   const env = {DB, LOCAL_PREVIEW: true, ...extra};
   const run = createHandler(() => null);
-  const request = (path, {method = "GET", body, cookie, headers = {}} = {}) => run(new Request(origin + path, {
+  const request = (path, {method = "GET", body, cookie, headers = {}, includeOrigin = true} = {}) => run(new Request(origin + path, {
     method, body: typeof body === "object" ? JSON.stringify(body) : body,
-    headers: {Origin: origin, ...(body ? {"Content-Type": "application/json"} : {}), ...(cookie ? {Cookie: cookie} : {}), ...headers}
+    headers: {...(includeOrigin ? {Origin: origin} : {}), ...(body ? {"Content-Type": "application/json"} : {}), ...(cookie ? {Cookie: cookie} : {}), ...headers}
   }), env);
   return {DB, request};
 }
@@ -22,7 +22,7 @@ async function login(app, email) {
   assert.equal(request.status, 200);
   const link = new URL((await request.json()).localLink);
   const code = link.searchParams.get("code");
-  const verification = await app.request("/auth/verification", {method: "POST", body: "code=" + code});
+  const verification = await app.request("/auth/verification", {method: "POST", body: "code=" + code, includeOrigin: false});
   assert.equal(verification.status, 303);
   const session = verification.headers.get("set-cookie");
   assert.match(session, /HttpOnly; SameSite=Lax/);
@@ -205,7 +205,7 @@ test("magic links create or reopen the same account and remove legacy password h
     assert.equal(res.status,200);
     return new URL((await res.json()).localLink).searchParams.get("code");
   };
-  const verify=code=>app.request("/auth/verification",{method:"POST",body:new URLSearchParams({code}).toString()});
+  const verify=code=>app.request("/auth/verification",{method:"POST",body:new URLSearchParams({code}).toString(),includeOrigin:false});
   let code=await mail({purpose:"register",password:"Ancien mot de passe ignoré"});
   await app.DB.prepare("UPDATE login_links SET purpose='register',pending_password='legacy-pbkdf2-value'").run();
   const page=await app.request("/auth/verification?code="+code);

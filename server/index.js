@@ -332,9 +332,10 @@ export function createHandler(getAsset) {
           return entry ? verificationPage(code) : verificationPage("","Ce lien a expiré ou a déjà été utilisé.");
         }
         if (request.method === "POST") {
-          requireSameOrigin(request);
           if (!env.DB) throw new HttpError(503, "La base de données Cadencio est indisponible.");
           const form = new URLSearchParams(await requestText(request, 2048));
+          // Le code aléatoire à usage unique protège cette confirmation. Certains
+          // navigateurs intégrés aux messageries omettent l’en-tête Origin.
           const cookie=await verifySignIn(request,env,form.get("code"));
           return respond(null, 303, {Location: "/mon-espace", "Set-Cookie": cookie, "Referrer-Policy": "no-referrer"});
         }
