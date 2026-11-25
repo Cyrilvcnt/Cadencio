@@ -1,10 +1,10 @@
-import {installOnboarding} from "./onboarding.js";
-import {renderWeek, renderArchives, installStrava} from "./rider-ui.js";
-import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js";
-import {getCampaign} from "./marketing.js";
-import {createPremiumWorkspace} from "./premium-ui.js";
-import {scheduledDate} from "./premium-model.js";
-import {escapeHtml, renderWorkout} from "./workout.js";
+import {installOnboarding} from "./onboarding.js?v=18";
+import {renderWeek, renderArchives, installStrava} from "./rider-ui.js?v=18";
+import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js?v=18";
+import {getCampaign} from "./marketing.js?v=18";
+import {createPremiumWorkspace} from "./premium-ui.js?v=18";
+import {scheduledDate} from "./premium-model.js?v=18";
+import {escapeHtml, renderWorkout} from "./workout.js?v=18";
 
 (() => {
   const STORAGE_KEY = "cadencio_local_v7";

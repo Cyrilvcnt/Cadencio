@@ -1,4 +1,4 @@
-import {parisDate} from "./training.js";
+import {parisDate} from "./training.js?v=18";
 
 const dayMs = 86_400_000;
 

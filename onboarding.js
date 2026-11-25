@@ -1,5 +1,5 @@
-import {parisDate} from "./training.js";
-import {shiftDay} from "./premium-model.js";
+import {parisDate} from "./training.js?v=18";
+import {shiftDay} from "./premium-model.js?v=18";
 
 export function installOnboarding(finish) {
   const el = id => document.getElementById(id);

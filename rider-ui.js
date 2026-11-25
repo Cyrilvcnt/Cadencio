@@ -1,6 +1,6 @@
-import {weekStart,shiftDay,scheduledDate} from "./premium-model.js";
-import {parisDate} from "./training.js";
-import {escapeHtml} from "./workout.js";
+import {weekStart,shiftDay,scheduledDate} from "./premium-model.js?v=18";
+import {parisDate} from "./training.js?v=18";
+import {escapeHtml} from "./workout.js?v=18";
 const frenchDay = new Intl.DateTimeFormat("fr-FR",{weekday:"short", timeZone:"UTC"});
 const dateLabel = new Intl.DateTimeFormat("fr-FR",{day:"numeric",month:"short",timeZone:"UTC"});
 const el = id=>document.getElementById(id);

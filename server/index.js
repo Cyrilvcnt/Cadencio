@@ -258,7 +258,7 @@ function verificationPage(code, error = "") {
   const form = valid ? '<form class="verify-form" method="post" action="/auth/verification"><input type="hidden" name="code" value="'+code+'">'+
     '<p>Confirme ce lien pour créer ou ouvrir ton carnet Cadencio.</p><button class="button button-dark" type="submit">Ouvrir mon espace</button></form>'
     : '<a class="button button-dark" href="/connexion">Demander un nouveau lien</a>';
-  const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Connexion · Cadencio</title><link rel="icon" href="/assets/cadencio-logo.png?v=2" type="image/png"><link rel="stylesheet" href="/landing.css?v=17"></head><body><header class="site-header wrap"><a class="wordmark" href="/"><span class="mark" aria-hidden="true"></span>Cadencio</a></header><main class="policy"><h1>Confirmer la connexion</h1>'+(error?'<p role="alert">'+escape(error)+'</p>':'')+form+'</main></body></html>';
+  const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Connexion · Cadencio</title><link rel="icon" href="/assets/cadencio-logo.png?v=2" type="image/png"><link rel="stylesheet" href="/landing.css?v=18"></head><body><header class="site-header wrap"><a class="wordmark" href="/"><span class="mark" aria-hidden="true"></span>Cadencio</a></header><main class="policy"><h1>Confirmer la connexion</h1>'+(error?'<p role="alert">'+escape(error)+'</p>':'')+form+'</main></body></html>';
   return respond(html, error ? 400 : 200, {"Content-Type":types.html,"Referrer-Policy":"no-referrer"});
 }
 
@@ -318,7 +318,8 @@ async function staticPage(request, env, url, getAsset) {
     content = new TextDecoder().decode(content).replace("<!-- SITE_META -->", meta + social).replace("<!-- PRIVATE_SOURCE_LINK -->", sourceLink);
   }
   if (file === "/privacy.html") content = new TextDecoder().decode(content).replace("<!-- OPERATOR -->", operator(env));
-  if (type !== "html") options["Cache-Control"] = "public, max-age=3600";
+  if (["css", "js"].includes(type)) options["Cache-Control"] = "public, max-age=0, must-revalidate";
+  else if (type !== "html") options["Cache-Control"] = "public, max-age=3600";
   return respond(request.method === "HEAD" ? null : content, 200, options);
 }
 
