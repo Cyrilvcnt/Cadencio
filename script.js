@@ -1,10 +1,10 @@
-import {installOnboarding} from "./onboarding.js?v=18";
-import {renderWeek, renderArchives, installStrava} from "./rider-ui.js?v=18";
-import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js?v=18";
-import {getCampaign} from "./marketing.js?v=18";
-import {createPremiumWorkspace} from "./premium-ui.js?v=18";
-import {scheduledDate} from "./premium-model.js?v=18";
-import {escapeHtml, renderWorkout} from "./workout.js?v=18";
+import {installOnboarding} from "./onboarding.js?v=19";
+import {renderWeek, renderArchives, installStrava} from "./rider-ui.js?v=19";
+import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js?v=19";
+import {getCampaign} from "./marketing.js?v=19";
+import {createPremiumWorkspace} from "./premium-ui.js?v=19";
+import {scheduledDate} from "./premium-model.js?v=19";
+import {escapeHtml, renderWorkout} from "./workout.js?v=19";
 
 (() => {
   const STORAGE_KEY = "cadencio_local_v7";
@@ -278,8 +278,9 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
 
   function canCreateProgram() {
     // L'offre gratuite comprend un premier programme. Toute nouvelle génération
-    // après ce premier cycle nécessite Premium.
-    return !state.freePlanUsed || Boolean(state.premium);
+    // après ce premier cycle nécessite Premium. Un ancien programme structuré
+    // peut toutefois être remplacé une fois par sa version Gemini.
+    return !state.freePlanUsed || Boolean(state.premium) || Boolean(coachAvailable && state.plan && state.plan.generatedBy !== "gemini");
   }
 
   function showProgramCreationPaywall() {
@@ -300,7 +301,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
       button.setAttribute("aria-disabled", String(!allowed));
       button.classList.toggle("is-locked", !allowed);
       button.title = allowed
-        ? "Créer ton premier programme"
+        ? state.plan?.generatedBy !== "gemini" && state.freePlanUsed ? "Remplacer l’ancien programme par une version Gemini" : "Créer ton premier programme"
         : "Une nouvelle création nécessite Premium";
     });
     const submitButton = document.querySelector('#builder-form button[type="submit"]');
@@ -759,6 +760,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
     if (!state.plan || !weeks.length) {
       document.getElementById("programme-objective-title").textContent = "Ton premier programme t'attend";
       document.getElementById("programme-objective-summary").textContent = "Définis ton cap, ton rythme et tes disponibilités pour construire un cycle adapté.";
+      document.getElementById("programme-ai-source").hidden = true;
       document.getElementById("goal-progress").hidden = true;
       document.getElementById("programme-duration-chip").textContent = "Aucun cycle actif";
       document.getElementById("programme-frequency-chip").textContent = "À personnaliser";
@@ -786,7 +788,8 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
     document.getElementById("programme-objective-title").textContent = state.plan.title || getObjectiveTitle();
     document.getElementById("programme-objective-summary").textContent = state.plan.goalDate
       ? "Échéance le " + shortDay(state.plan.goalDate)
-      : state.plan.generatedBy === "legacy" ? state.plan.summary || getObjectiveDescription() : "Place tes séances selon tes créneaux.";
+      : state.plan.summary || (state.plan.generatedBy === "legacy" ? getObjectiveDescription() : "Place tes séances selon tes créneaux.");
+    document.getElementById("programme-ai-source").hidden = state.plan.generatedBy !== "gemini";
 
     const goalProgress = document.getElementById("goal-progress");
     if (state.plan.goalDate) {
@@ -1066,6 +1069,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
     const profile = state.profile;
     document.getElementById("profile-place").value = profile.ridingPlace || "both";
     document.getElementById("profile-reference").value = profile.referenceMinutes ?? "";
+    document.getElementById("profile-reference-distance").value = profile.referenceDistance ?? "";
     document.getElementById("profile-speed").value = profile.referenceSpeed ?? "";
     document.getElementById("profile-terrain").value = profile.terrainPreference || "mixed";
     document.getElementById("profile-intensity").value = profile.intensityPreference || "balanced";
@@ -1099,6 +1103,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
       ["Séances préférées", profileLabels.sessions[profile.sessionPreference || "varied"]],
       ["Capteurs", equipment.length ? equipment.map(item => profileLabels.equipment[item]).filter(Boolean).join(", ") : "Sans capteur"],
       ["Ravitaillement", profile.nutritionEnabled ? "Rappels sur les sorties longues" : "Sans rappel"],
+      ["Plus longue sortie", [profile.referenceDistance && profile.referenceDistance + " km", profile.referenceMinutes && profile.referenceMinutes + " min"].filter(Boolean).join(" · ") || "À préciser"],
       ["Volume actuel", profile.weeklyVolume ? profile.weeklyVolume + " min / semaine" : "À préciser"]
     ].map(([label,value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
 
@@ -1117,6 +1122,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
     document.getElementById("target-description").value = profile.targetDescription || "";
     document.getElementById("target-value").value = profile.targetValue ?? "";
     document.getElementById("reference-minutes").value = profile.referenceMinutes ?? "";
+    document.getElementById("reference-distance").value = profile.referenceDistance ?? "";
     document.getElementById("reference-speed").value = profile.referenceSpeed ?? "";
     document.getElementById("target-date").value = profile.deadlineDate || "";
 
@@ -1218,6 +1224,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
       targetDescription: document.getElementById("target-description").value.trim(),
       targetValue: Number(document.getElementById("target-value").value) || null,
       referenceMinutes: Number(document.getElementById("reference-minutes").value) || null,
+      referenceDistance: Number(document.getElementById("reference-distance").value) || null,
       referenceSpeed: Number(document.getElementById("reference-speed").value) || null,
       timelineMode,
       frequency: Number(document.getElementById("frequency").value),
@@ -1270,7 +1277,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
     const overlay = document.getElementById("loading-overlay");
     overlay.classList.toggle("show", active);
     overlay.setAttribute("aria-busy", String(active));
-    document.getElementById("loading-message").textContent = "Préparation de tes séances et de ton calendrier…";
+    document.getElementById("loading-message").textContent = "Gemini personnalise tes séances à partir de ton profil et de ton objectif…";
   }
 
   async function generateProgram(profile, destination="programme") {
@@ -1764,6 +1771,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=18";
     confirmedPhysiologyRemoval=false;
     state.profile.ridingPlace=document.getElementById("profile-place").value;
     state.profile.referenceMinutes=Number(document.getElementById("profile-reference").value) || null;
+    state.profile.referenceDistance=Number(document.getElementById("profile-reference-distance").value) || null;
     state.profile.referenceSpeed=Number(document.getElementById("profile-speed").value) || null;
     state.profile.terrainPreference=document.getElementById("profile-terrain").value;
     state.profile.intensityPreference=document.getElementById("profile-intensity").value;

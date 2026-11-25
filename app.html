@@ -62,6 +62,7 @@
         <div class="field"><label for="onboarding-frequency">Sorties souhaitées par semaine</label><select id="onboarding-frequency"><option value="1" >1</option><option value="2" >2</option><option value="3" selected>3</option><option value="4" >4</option></select></div><div class="field"><label for="onboarding-duration">Temps disponible par sortie</label><select id="onboarding-duration"><option value="30" >30 min</option><option value="45" >45 min</option><option value="60" selected>60 min</option><option value="75" >75 min</option><option value="90" >90 min</option><option value="120" >120 min</option><option value="150" >150 min</option><option value="180" >180 min</option></select></div><div class="field"><label for="onboarding-availability">Quand peux-tu rouler ?</label><select id="onboarding-availability"><option value="flex">Je choisis librement mes jours</option><option value="week">Plutôt en semaine</option><option value="weekend">Plutôt le week-end</option></select></div>
         <details><summary>Mes repères sportifs (facultatif)</summary>
          <div class="field"><label for="onboarding-reference">Durée de ma plus longue sortie récente (min)</label><input id="onboarding-reference" type="number" min="15" max="360"></div>
+         <div class="field"><label for="onboarding-reference-distance">Distance de ma plus longue sortie récente (km)</label><input id="onboarding-reference-distance" type="number" min="1" max="500" step="0.1"></div>
          <div class="field"><label for="onboarding-speed">Vitesse habituelle sur le plat (km/h)</label><input id="onboarding-speed" type="number" step="0.1" min="5" max="60"></div>
          <div class="field"><label for="onboarding-weekly-volume">Temps actuellement roulé par semaine (min)</label><input id="onboarding-weekly-volume" type="number" step="15" min="0" max="1500" placeholder="Ex. 150"></div>
          <small>Tu peux continuer sans capteur. Les séances donnent également des repères de souffle et de ressenti.</small></details>
@@ -307,6 +308,7 @@
        <p id="programme-objective-summary">
         Ton objectif et le calendrier de ce cycle.
        </p>
+       <span class="ai-badge" id="programme-ai-source" hidden>Programme personnalisé par Gemini</span>
        <button class="readiness-link" type="button" id="readiness-quick" hidden></button>
        <div class="goal-progress" id="goal-progress" hidden>
         <div class="goal-progress-head"><strong>Séances du cycle validées</strong><span id="goal-progress-label">0 / 0 km</span></div>
@@ -703,6 +705,7 @@
           <p>Ces champs sont facultatifs. Si tu as déjà enregistré des sorties, Cadencio s’appuie d’abord sur elles.</p>
           <div class="form-grid">
            <div class="field"><label for="reference-minutes">Plus longue sortie récente en minutes</label><input type="number" min="15" max="360" id="reference-minutes" placeholder="75"></div>
+           <div class="field"><label for="reference-distance">Plus longue sortie récente en kilomètres</label><input type="number" min="1" max="500" step="0.1" id="reference-distance" placeholder="42"></div>
            <div class="field"><label for="reference-speed">Vitesse habituelle en extérieur en km/h</label><input type="number" min="5" max="60" step="0.1" id="reference-speed" placeholder="23"></div>
           </div>
          </div>
@@ -720,7 +723,7 @@
            </svg>
           </button>
           <small>
-           Ton programme sera organisé semaine par semaine.
+           Gemini personnalise le contenu des séances à partir de ton profil et de ton objectif. Cadencio verrouille le calendrier et les durées avant l’enregistrement.
           </small>
          </div>
         </form>
@@ -988,7 +991,7 @@
            </option>
           </select>
          </div>
-         <div class="field"><label for="profile-place">Où je roule</label><select id="profile-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>         <div class="field-grid"><div class="field"><label for="profile-reference">Sortie récente de référence (min, facultatif)</label><input id="profile-reference" type="number" min="15" max="360"></div><div class="field"><label for="profile-speed">Vitesse de référence (km/h, facultatif)</label><input id="profile-speed" type="number" min="5" max="60" step="0.1"></div></div>
+         <div class="field"><label for="profile-place">Où je roule</label><select id="profile-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>         <div class="field-grid"><div class="field"><label for="profile-reference">Plus longue sortie récente (min, facultatif)</label><input id="profile-reference" type="number" min="15" max="360"></div><div class="field"><label for="profile-reference-distance">Plus longue sortie récente (km, facultatif)</label><input id="profile-reference-distance" type="number" min="1" max="500" step="0.1"></div><div class="field"><label for="profile-speed">Vitesse de référence (km/h, facultatif)</label><input id="profile-speed" type="number" min="5" max="60" step="0.1"></div></div>
          <div class="field-grid"><div class="field"><label for="profile-terrain">Terrain habituel</label><select id="profile-terrain"><option value="mixed">Un mélange</option><option value="flat">Plutôt plat</option><option value="rolling">Vallonné</option><option value="hilly">Montagneux</option></select></div><div class="field"><label for="profile-intensity">Style de progression</label><select id="profile-intensity"><option value="progressive">Très progressif</option><option value="balanced">Équilibré</option><option value="dynamic">Plus dynamique</option></select></div></div>
          <div class="field"><label for="profile-weekly-volume">Volume actuel par semaine (min)</label><input id="profile-weekly-volume" type="number" min="0" max="1500" step="15" placeholder="Ex. 150"></div>
          <fieldset class="sensor-choice"><legend>Mes capteurs et équipements</legend><p>Coche tout ce que tu utilises. Les consignes restent aussi lisibles sans capteur.</p><div class="sensor-options" id="profile-equipment">
@@ -1253,7 +1256,7 @@
     </div>
    </div>
   </div>
-  <script type="module" src="/script.js?v=18"></script>
+  <script type="module" src="/script.js?v=19"></script>
 
  </body>
 </html>

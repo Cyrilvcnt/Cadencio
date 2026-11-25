@@ -13,13 +13,14 @@ const ride = (day, n, extra = {}) => ({
 });
 const history = [ride("2026-11-12", 1), ride("2026-11-14", 2), ride("2026-11-17", 3)];
 
-test("date in France, partial weeks, workout timing and explicit unreachable target", () => {
+test("date in France, partial weeks, workout timing and no premature verdict before a first ride", () => {
   assert.equal(parisDate(new Date("2026-11-21T23:30:00Z")), "2026-11-22");
   const plan = createProgram({...profile, timelineMode: "date", deadlineDate: "2026-11-24"}, [], now);
   assert.equal(plan.goalDate, "2026-11-24");
   assert.equal(plan.weeks.length, 1);
   assert.equal(plan.weeks[0].endDate, "2026-11-23");
-  assert.equal(plan.readiness.status, "out");
+  assert.equal(plan.readiness.status, "unknown");
+  assert.match(plan.readiness.text, /première sortie/i);
   for (const session of plan.weeks[0].sessions.filter(item => item.kind === "ride")) {
     assert.equal(session.segments.reduce((minutes, segment) => minutes + segment.minutes, 0), session.duration);
     for (const segment of session.segments.filter(segment => segment.blocks?.length)) {
@@ -79,6 +80,13 @@ test("a distance cap is achieved on a single ride, with a separate unknown state
   assert.equal(refreshProgram(plan, [ride("2026-11-21", 6, {distance: 46, duration: 120})], now).readiness.status, "done");
   const expired = refreshProgram(plan, [], new Date("2027-01-03T12:00:00Z"));
   assert.equal(expired.readiness.status, "out");
+});
+
+test("a declared longest distance informs the plan without being mistaken for a completed ride", () => {
+  const plan = createProgram({...profile, referenceDistance: 72}, [], now);
+  assert.equal(plan.referenceDistance, 72);
+  assert.equal(plan.readiness.status, "unknown");
+  assert.match(plan.readiness.text, /72 km/);
 });
 
 test("multiple sensors and optional nutrition personalize long sessions", () => {

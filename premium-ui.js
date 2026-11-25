@@ -1,6 +1,6 @@
-import {comparePeriods, dateKey, exportCalendar, scheduleBounds, scheduledDate, shiftDay, weekStart} from "./premium-model.js?v=18";
-import {parisDate} from "./training.js?v=18";
-import {escapeHtml} from "./workout.js?v=18";
+import {comparePeriods, dateKey, exportCalendar, scheduleBounds, scheduledDate, shiftDay, weekStart} from "./premium-model.js?v=19";
+import {parisDate} from "./training.js?v=19";
+import {escapeHtml} from "./workout.js?v=19";
 
 const fullDate = new Intl.DateTimeFormat("fr-FR", {day: "numeric", month: "long", timeZone: "UTC"});
 const dayLabel = new Intl.DateTimeFormat("fr-FR", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"});

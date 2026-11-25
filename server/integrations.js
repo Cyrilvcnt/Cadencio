@@ -137,7 +137,7 @@ export async function updateFromStripe(env, body, signature) {
 }
 
 function modelName(env) {
-  const model = text(env.GEMINI_MODEL || "gemini-3.1-flash-lite", 70);
+  const model = text(env.GEMINI_MODEL || "gemini-2.5-flash", 70);
   return /^[a-z0-9.-]+$/.test(model) ? model : "";
 }
 
@@ -198,6 +198,83 @@ async function askGemini(env, context, question = "", premium = false) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(502, "Impossible de joindre Gemini depuis Cloudflare pour le moment.");
   }
+}
+
+const programText = (value, limit, fallback = "") => text(value, limit) || fallback;
+
+function mergeGeminiSession(base, suggestion, nutritionEnabled) {
+  if (!suggestion || suggestion.id !== base.id || !Array.isArray(suggestion.segments) || suggestion.segments.length !== base.segments.length) {
+    throw new HttpError(502, "Gemini a renvoyé un programme incomplet. Aucun programme n’a été enregistré.");
+  }
+  const segments = base.segments.map((segment, index) => {
+    const proposed = suggestion.segments[index];
+    if (!proposed || !Array.isArray(proposed.blocks) || proposed.blocks.length !== (segment.blocks?.length || 0)) {
+      throw new HttpError(502, "Gemini a renvoyé un découpage de séance invalide. Aucun programme n’a été enregistré.");
+    }
+    return {...segment,
+      name: programText(proposed.name, 90, segment.name),
+      instruction: programText(proposed.instruction, 600, segment.instruction),
+      blocks: (segment.blocks || []).map((block, blockIndex) => ({...block,
+        title: programText(proposed.blocks[blockIndex]?.title, 120, block.title),
+        detail: programText(proposed.blocks[blockIndex]?.detail, 450, block.detail)
+      }))
+    };
+  });
+  return {...base,
+    title: programText(suggestion.title, 90, base.title), short: programText(suggestion.short, 180, base.short),
+    focus: programText(suggestion.focus, 270, base.focus), intensity: programText(suggestion.intensity, 100, base.intensity),
+    desc: programText(suggestion.desc, 600, base.desc), goalNote: programText(suggestion.goalNote, 600, base.goalNote),
+    nutritionNote: nutritionEnabled ? programText(suggestion.nutritionNote, 350, base.nutritionNote) : "", segments
+  };
+}
+
+export async function personalizeGeneratedPlan(env, data) {
+  if (!data?.plan) throw new HttpError(422, "Le programme de base n’a pas pu être préparé.");
+  if (!env.GEMINI_API_KEY) {
+    if (env.LOCAL_PREVIEW) return data;
+    throw new HttpError(503, "Gemini n’est pas configuré : ajoute une clé GEMINI_API_KEY valide avant de créer un programme.");
+  }
+  const model = modelName(env);
+  if (!model) throw new HttpError(503, "Le modèle Gemini configuré est invalide.");
+  const {name: _name, onboardingComplete: _onboarding, physiologyConsentAt: _consentAt, ...sportProfile} = data.profile;
+  const blueprint = data.plan.weeks.flatMap(week => week.sessions.filter(session => session.kind === "ride").map(session => ({
+    id: session.id, week: week.weekNumber, day: session.day, duration: session.duration, title: session.title,
+    segments: session.segments.map(segment => ({role: segment.role, minutes: segment.minutes,
+      blocks: (segment.blocks || []).map(block => ({minutes: block.minutes}))}))
+  })));
+  const prompt = `Tu crées réellement le contenu d'un programme cycliste Cadencio en français. Le calendrier, les durées et le nombre de segments du canevas sont verrouillés pour rester réalistes : ne cherche pas à les modifier. Personnalise chaque séance selon TOUT le profil sportif, les capteurs disponibles, le terrain, les préférences, le ravitaillement et l'objectif. Donne des consignes précises mais compréhensibles sans capteur, avec un repère de ressenti sur 10 et un repère de respiration. N'invente aucune performance passée. N'impose jamais de valeur médicale, de fréquence cardiaque, de puissance ou de quantité nutritionnelle. Si une gêne, un malaise ou une respiration inhabituelle apparaît, indique d'arrêter l'effort. Retourne exactement une proposition pour chacun des identifiants et exactement autant de segments et de blocs que dans le canevas.\n\nPROFIL SPORTIF\n${JSON.stringify(sportProfile)}\n\nOBJECTIF ET CANEVAS VERROUILLÉ\n${JSON.stringify({title:data.plan.title, summary:data.plan.summary, target:data.plan.target, goalDate:data.plan.goalDate, sessions:blueprint})}`;
+  const segmentSchema = {type: "object", properties: {name:{type:"string"}, instruction:{type:"string"}, blocks:{type:"array", items:{type:"object", properties:{title:{type:"string"},detail:{type:"string"}}, required:["title","detail"], additionalProperties:false}}}, required:["name","instruction","blocks"], additionalProperties:false};
+  const sessionSchema = {type: "object", properties: {id:{type:"string"},title:{type:"string"},short:{type:"string"},focus:{type:"string"},intensity:{type:"string"},desc:{type:"string"},goalNote:{type:"string"},nutritionNote:{type:"string"},segments:{type:"array",items:segmentSchema}}, required:["id","title","short","focus","intensity","desc","goalNote","nutritionNote","segments"], additionalProperties:false};
+  let response;
+  try {
+    response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY},
+      body: JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{temperature:0.3,maxOutputTokens:16384,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","sessions"],additionalProperties:false}}}),
+      signal: AbortSignal.timeout(25000)
+    });
+  } catch {
+    throw new HttpError(502, "Impossible de joindre Gemini pour créer le programme. Aucun programme n’a été enregistré.");
+  }
+  if (!response.ok) throw new HttpError(502, geminiFailure(response.status) + " Aucun programme n’a été enregistré.");
+  let generated;
+  try {
+    const result = await response.json();
+    generated = JSON.parse(result.candidates?.[0]?.content?.parts?.at(-1)?.text || "{}");
+  } catch {
+    throw new HttpError(502, "La réponse de Gemini est illisible. Aucun programme n’a été enregistré.");
+  }
+  const expected = new Map(blueprint.map(item => [item.id, true]));
+  const suggestions = new Map((Array.isArray(generated.sessions) ? generated.sessions : []).map(item => [item?.id, item]));
+  if (suggestions.size !== expected.size || [...expected.keys()].some(id => !suggestions.has(id))) {
+    throw new HttpError(502, "Gemini n’a pas personnalisé toutes les séances. Aucun programme n’a été enregistré.");
+  }
+  const plan = {...data.plan,
+    title: programText(generated.title, 140, data.plan.title), summary: programText(generated.summary, 900, data.plan.summary),
+    generatedBy: "gemini", aiModel: model,
+    weeks: data.plan.weeks.map(week => ({...week, sessions: week.sessions.map(session => session.kind === "ride"
+      ? mergeGeminiSession(session, suggestions.get(session.id), data.profile.nutritionEnabled) : session)}))
+  };
+  return {...data, plan};
 }
 
 export async function coach(env, user, context, question = "", premium = false) {

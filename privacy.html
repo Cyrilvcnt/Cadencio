@@ -33,15 +33,15 @@
     <h2>3. Connexion et conservation</h2>
     <p>Cadencio fonctionne sans mot de passe. Un lien à usage unique, valable 15 minutes, est envoyé à ton adresse. La session de connexion expire après 30 jours. En ligne, le compte et le carnet sont conservés dans Cloudflare D1 tant que le compte existe. Les programmes archivés et les sorties restent disponibles selon les limites de l’offre, puis sont supprimés avec le compte. Les données de limitation de requêtes sont techniques et temporaires.</p>
 
-    <h2>4. Gemini et le chat du programme</h2>
-    <p>Gemini n’est contacté que lorsque tu demandes un conseil ou poses une question dans le programme. Cadencio lui transmet un contexte limité&nbsp;: paramètres sportifs du profil, titre et résumé du cycle, prochaines séances, état d’avancement, catégories de ressenti et de respiration perçue, ainsi que des résumés récents de durée, distance, terrain et conditions. La question saisie est également transmise.</p>
+    <h2>4. Gemini, création et chat du programme</h2>
+    <p>Gemini est contacté lorsque tu crées un programme, demandes un conseil ou poses une question dans le programme. Pour la création, Cadencio lui transmet les paramètres sportifs du profil, l’objectif et un canevas verrouillé de calendrier et de durées. Pour le conseil et le chat, le contexte peut aussi inclure le titre et le résumé du cycle, les prochaines séances, l’état d’avancement, les catégories de ressenti et de respiration perçue, ainsi que des résumés récents de durée, distance, terrain et conditions. La question saisie est également transmise.</p>
     <p>Cadencio n’envoie pas à Gemini ton nom, ton adresse e-mail, tes notes libres, tes jetons de connexion, ni tes mesures brutes de fréquence cardiaque ou de calories. Le chat est limité au programme Cadencio et ne fournit pas de diagnostic médical. Le traitement chez Gemini dépend aussi des conditions de Google applicables au service API utilisé.</p>
 
     <h2>5. Prestataires et destinataires</h2>
     <ul>
       <li><strong>Cloudflare</strong> héberge le site, exécute le code serveur et conserve la base D1.</li>
       <li><strong>Resend</strong> achemine les e-mails contenant les liens de connexion.</li>
-      <li><strong>Google Gemini</strong> traite le contexte limité décrit ci-dessus, uniquement à ta demande.</li>
+      <li><strong>Google Gemini</strong> traite le contexte limité décrit ci-dessus lors de la création d’un programme ou lorsque tu utilises les fonctions de conseil.</li>
       <li><strong>Strava</strong> intervient seulement si tu relies volontairement ton compte.</li>
       <li><strong>Stripe</strong> traitera les informations de paiement sur sa page lorsque les abonnements seront ouverts. Cadencio ne conserve pas les numéros de carte.</li>
       <li><strong>Google AdSense</strong> peut afficher des annonces sur l’offre gratuite après activation et recueil des choix requis. Les membres Premium ne voient pas ce bandeau.</li>

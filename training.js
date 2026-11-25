@@ -345,7 +345,9 @@ function capacityFor(profile, activities, today) {
   const capMinutes = Math.min(getMaximumRideDuration(profile.level), clamp(profile.duration, 30, 210));
   const observed = Math.max(0, ...rides.map(ride => Number(ride.duration)));
   const weeklyReference = Number(profile.weeklyVolume) > 0 ? Number(profile.weeklyVolume) / Math.max(1, Number(profile.frequency) || 1) : 0;
-  const reference = observed || Number(profile.referenceMinutes) || weeklyReference || Math.min(45, capMinutes);
+  const distanceReference = Number(profile.referenceDistance) > 0 && Number(profile.referenceSpeed) > 0
+    ? Number(profile.referenceDistance) * 60 / Number(profile.referenceSpeed) : 0;
+  const reference = observed || Number(profile.referenceMinutes) || distanceReference || weeklyReference || Math.min(45, capMinutes);
   const startMinutes = Math.max(30, Math.min(capMinutes, floorToFive(reference)));
   const emphasis = profile.goalMode === "target" ? profile.targetType : (profile.generalGoal || profile.goal);
   const focus = ["regularity", "regularite", "maintien"].includes(emphasis) ? "regularity"
@@ -370,10 +372,12 @@ export function createProgram(profile, activities = [], now = new Date()) {
   plan.settings = {level:profile.level, generalGoal:profile.generalGoal, goal:profile.goal, goalMode:profile.goalMode,
     discipline:profile.discipline, availability:profile.availability,ridingPlace:profile.ridingPlace || "both", frequency:profile.frequency,duration:profile.duration,
     terrainPreference:profile.terrainPreference, intensityPreference:profile.intensityPreference, equipment:profile.equipment,
-    nutritionEnabled:profile.nutritionEnabled, sessionPreference:profile.sessionPreference, weeklyVolume:profile.weeklyVolume};
+    nutritionEnabled:profile.nutritionEnabled, sessionPreference:profile.sessionPreference, weeklyVolume:profile.weeklyVolume,
+    referenceDistance:profile.referenceDistance};
   plan.capMinutes = capacity.capMinutes;
   plan.discipline = profile.discipline;
   plan.referenceMinutes = Number(profile.referenceMinutes) || null;
+  plan.referenceDistance = Number(profile.referenceDistance) || null;
   plan.referenceSpeed = Number(profile.referenceSpeed) || null;
   for (const week of plan.weeks) {
     week.startDate = addDays(startDate, (week.weekNumber - 1) * 7);
@@ -526,6 +530,12 @@ function readiness(plan, activities, today) {
   const history = recentRides(activities, today, plan.discipline);
   const outdoor = history.filter(ride => ride.terrain !== "indoor" && ride.conditions !== "affected");
   const evidence = distanceTarget ? outdoor : history;
+  if (!evidence.length) {
+    const reference = distanceTarget && Number(plan.referenceDistance) > 0
+      ? `Ton repère initial de ${numberLabel(plan.referenceDistance)} km est bien enregistré, mais il reste déclaratif.`
+      : "Aucune sortie réelle n’est encore enregistrée dans ton carnet.";
+    return {status: "unknown", title: "Première sortie à confirmer", text: `${reference} Valide une première sortie pour que Cadencio estime ton cap sans tirer de conclusion trop tôt.`};
+  }
   const actual = Math.max(0, ...evidence.map(valueOf));
   const remaining = plan.weeks.filter(week => week.endDate >= today).flatMap(week => week.sessions);
   const done = new Set(activities.map(ride => ride.sessionId));
@@ -536,7 +546,8 @@ function readiness(plan, activities, today) {
   const penalty = ["fatigue", "effort_speed", "slow_twice"].includes(plan.feedback?.signal) ? 5 : 0;
   const projection = Math.max(0, scheduled - penalty);
   const estimated = distanceTarget ? Math.floor(projection * rate / 60 * (projection > referenceMinutes ? 0.9 : 1)) : projection;
-  const capacity = Math.max(actual, estimated);
+  const declared = distanceTarget ? Number(plan.referenceDistance) || 0 : Number(plan.referenceMinutes) || 0;
+  const capacity = Math.max(actual, declared, estimated);
   const unit = distanceTarget ? "km" : "min";
   const detail = `À cette échéance, tes repères donnent environ ${numberLabel(capacity)} ${unit} pour ${numberLabel(target.value)} ${unit} visés.`;
   if (target.value > capacity) return {status: "out", title: "Hors de portée au rythme actuel", text: `${detail} Vise un cap intermédiaire ou décale l’échéance si tu peux aussi dégager des créneaux adaptés.`};

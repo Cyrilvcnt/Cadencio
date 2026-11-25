@@ -1,7 +1,7 @@
 import {stravaCommand, stravaReturn} from "./strava.js";
 import {authConfig, digest, logout, rateLimit, startSignIn, userFromRequest, verifySignIn} from "./auth.js";
 import {accountRow, accountUpdateStatement, decodeAccount, generateAccountPlan, HttpError, reviseAccountTarget, text, updateAccount, updateSchedule, updateSessionStatus, reviseAvailability} from "./data.js";
-import {activeSubscription, billingConfig, checkout, coach, geminiStatus, portal, sponsorFor, updateFromStripe} from "./integrations.js";
+import {activeSubscription, billingConfig, checkout, coach, geminiStatus, personalizeGeneratedPlan, portal, sponsorFor, updateFromStripe} from "./integrations.js";
 import {campaignFields} from "../marketing.js";
 import {parisDate} from "../training.js";
 
@@ -136,7 +136,8 @@ function coachContext(data, premium) {
     profile: {discipline: profile.discipline, level: profile.level, frequency: profile.frequency, duration: profile.duration,
       availability: profile.availability, terrain: profile.terrainPreference, progression: profile.intensityPreference,
       equipment: profile.equipment, nutritionEnabled: profile.nutritionEnabled,
-      sessionPreference: profile.sessionPreference, weeklyVolume: profile.weeklyVolume},
+      sessionPreference: profile.sessionPreference, weeklyVolume: profile.weeklyVolume,
+      referenceMinutes: profile.referenceMinutes, referenceDistance: profile.referenceDistance, referenceSpeed: profile.referenceSpeed},
     feedback: plan.feedback?.signal || "pending", feedbackChange: plan.feedback?.adjusted || null,
     readiness: plan.readiness?.status || "general", target: plan.target || null, upcomingSessions: sessions,
     recentRides: data.completed.slice(-4).map(ride => ({duration: ride.duration, distance: ride.distance,
@@ -243,7 +244,7 @@ async function routeAPI(request, env, url) {
   else if (path === "/api/calendar") next = updateSchedule(row, input, premium);
   else if (path === "/api/plan/session") next = updateSessionStatus(row,input,premium);
   else if (path === "/api/plan") next = method === "PATCH" ? reviseAccountTarget(row, input.value, premium)
-    : generateAccountPlan(row, input.profile, premium);
+    : await personalizeGeneratedPlan(env, generateAccountPlan(row, input.profile, premium, new Date(), Boolean(env.GEMINI_API_KEY)));
   else next = updateAccount(row, input.data, premium, url.searchParams.get("restaurer") === "1");
   const update = accountUpdateStatement(env.DB, row, next);
   const campaign = path === "/api/account" && next.profile.onboardingComplete

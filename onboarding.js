@@ -1,5 +1,5 @@
-import {parisDate} from "./training.js?v=18";
-import {shiftDay} from "./premium-model.js?v=18";
+import {parisDate} from "./training.js?v=19";
+import {shiftDay} from "./premium-model.js?v=19";
 
 export function installOnboarding(finish) {
   const el = id => document.getElementById(id);
@@ -35,7 +35,7 @@ export function installOnboarding(finish) {
       for (const [term,detail] of [["Cycliste",val("name")],["Expérience",label("level")],["Pratique",label("discipline")+" · "+label("place")],
         ["Objectif",isEvent() ? [val("event"),val("km") && val("km")+" km",val("date")].filter(Boolean).join(" · ") : label("goal")],
         ["Disponibilités",val("frequency")+" sorties par semaine · "+val("duration")+" min"],["Jours",label("availability")],
-        ["Terrain et rythme",label("terrain")+" · "+label("intensity")],["Repères",equipmentLabel()+" · "+label("session-preference")],
+        ["Terrain et rythme",label("terrain")+" · "+label("intensity")],["Repères sportifs",[val("reference") && val("reference")+" min",val("reference-distance") && val("reference-distance")+" km",val("speed") && val("speed")+" km/h"].filter(Boolean).join(" · ") || "À compléter après une première sortie"],["Capteurs",equipmentLabel()+" · "+label("session-preference")],
         ["Ravitaillement",el("onboarding-nutrition").checked ? "Rappels activés sur les sorties longues" : "Sans rappel"]]) {
         const dt = document.createElement("dt"), dd = document.createElement("dd");
         dt.textContent=term; dd.textContent=detail; list.append(dt,dd);
@@ -59,7 +59,7 @@ export function installOnboarding(finish) {
       goalMode:isEvent()?"target":"progress",targetType:isEvent() && val("km")?"event":"other",targetDescription:isEvent()?val("event").trim():"",
       targetValue:isEvent() ? Number(val("km")) || null : null,timelineMode:isEvent() && val("date")?"date":"weeks",deadlineDate:isEvent()?val("date"):"",
       frequency:Number(val("frequency")),duration:Number(val("duration")),availability:val("availability"),
-      referenceMinutes:Number(val("reference")) || null, referenceSpeed:Number(val("speed")) || null,
+      referenceMinutes:Number(val("reference")) || null, referenceDistance:Number(val("reference-distance")) || null, referenceSpeed:Number(val("speed")) || null,
       weeklyVolume:Number(val("weekly-volume")) || null,terrainPreference:val("terrain"),intensityPreference:val("intensity"),
       equipment:equipmentValues(),nutritionEnabled:el("onboarding-nutrition").checked,sessionPreference:val("session-preference"),onboardingComplete:true};
     try { await finish(profile,create); }

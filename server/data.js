@@ -71,7 +71,7 @@ function profileData(input, previous = {}, now = new Date(), allowConsentChange 
     goal: generalGoal, generalGoal,
     goalMode: choice(p.goalMode, ["progress", "target"], "progress"),
     targetType, targetDescription: text(p.targetDescription, 140), targetValue: targetValue(p.targetValue, targetType),
-    referenceMinutes: number(p.referenceMinutes, 15, 360), referenceSpeed: number(p.referenceSpeed, 5, 60),
+    referenceMinutes: number(p.referenceMinutes, 15, 360), referenceDistance: number(p.referenceDistance, 1, 500), referenceSpeed: number(p.referenceSpeed, 5, 60),
     timelineMode: choice(p.timelineMode, ["date", "weeks"], "weeks"),
     planWeeks: Math.round(number(p.planWeeks, 1, 16, 8)), deadlineDate: dateOnly(p.deadlineDate),
     allowPhysiology: consent, physiologyConsentAt: consent ? previous.physiologyConsentAt || now.toISOString() : null
@@ -161,13 +161,13 @@ function recoverPlan(raw, now) {
   const isAdaptive = startDate && normalized.every(week => week.startDate && week.endDate && week.endDate >= week.startDate);
   const settings = isAdaptive ? {
     startDate, capMinutes: number(raw.capMinutes, 30, 180, 60), discipline: choice(raw.discipline, allowedDisciplines, "route"),
-    referenceMinutes: number(raw.referenceMinutes, 15, 360), referenceSpeed: number(raw.referenceSpeed, 5, 60),
+    referenceMinutes: number(raw.referenceMinutes, 15, 360), referenceDistance: number(raw.referenceDistance, 1, 500), referenceSpeed: number(raw.referenceSpeed, 5, 60),
     target: raw.target && goalDate ? {type, value: targetValue(raw.target.value, type), slots: number(raw.target.slots, 1, 4, 3)} : null
   } : {};
   return {
     ...settings, ...(isAdaptive && object(raw.settings) ? {settings:profileData(raw.settings)} : {}), archivedAt:timestamp(raw.archivedAt) || undefined, id, planId: id, createdAt: timestamp(raw.createdAt) || now.toISOString(), title: text(raw.title, 140) || "Programme sauvegardé",
     summary: text(raw.summary, 900), goalDate, goalDayCompleted: raw.goalDayCompleted === true,
-    generatedBy: isAdaptive ? "structured" : "legacy", weeks: normalized,
+    generatedBy: isAdaptive ? (raw.generatedBy === "gemini" ? "gemini" : "structured") : "legacy", aiModel: text(raw.aiModel, 70) || undefined, weeks: normalized,
     missed: validSessionIds({weeks: normalized}, raw.missed), moved: validSessionIds({weeks: normalized}, raw.moved),
     schedule: cleanedSchedule({weeks: normalized}, raw.schedule)
   };
@@ -251,9 +251,10 @@ export function updateAccount(row, submitted, premium, restore = false, now = ne
   return {profile, completed, goals, plan: refreshProgram(plan, completed, now,schedule), planArchives, schedule, freePlanUsed, premium};
 }
 
-export function generateAccountPlan(row, submittedProfile, premium, now = new Date()) {
+export function generateAccountPlan(row, submittedProfile, premium, now = new Date(), allowStructuredUpgrade = false) {
   const data = decodeAccount(row, premium, now);
-  if (data.freePlanUsed && !premium) throw new HttpError(403, "Une nouvelle création est réservée à Premium.");
+  const aiUpgrade = allowStructuredUpgrade && data.plan && data.plan.generatedBy !== "gemini";
+  if (data.freePlanUsed && !premium && !aiUpgrade) throw new HttpError(403, "Une nouvelle création est réservée à Premium.");
   if (!data.profile.onboardingComplete) throw new HttpError(403, "Termine ton profil avant de créer un programme.");
   data.profile = profileData({...data.profile, ...submittedProfile, name: data.profile.name, onboardingComplete: true}, data.profile, now, false);
   const p = data.profile;
