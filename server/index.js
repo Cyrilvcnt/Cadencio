@@ -1,7 +1,7 @@
 import {stravaCommand, stravaReturn} from "./strava.js";
 import {authConfig, digest, logout, rateLimit, startSignIn, userFromRequest, verifySignIn} from "./auth.js";
 import {accountRow, accountUpdateStatement, decodeAccount, generateAccountPlan, HttpError, reviseAccountTarget, text, updateAccount, updateSchedule, updateSessionStatus, reviseAvailability} from "./data.js";
-import {activeSubscription, billingConfig, checkout, coach, portal, sponsorFor, updateFromStripe} from "./integrations.js";
+import {activeSubscription, billingConfig, checkout, coach, geminiStatus, portal, sponsorFor, updateFromStripe} from "./integrations.js";
 import {campaignFields} from "../marketing.js";
 import {parisDate} from "../training.js";
 
@@ -135,7 +135,8 @@ function coachContext(data, premium) {
     offer: premium ? "premium" : "gratuite", title: plan.title, summary: plan.summary,
     profile: {discipline: profile.discipline, level: profile.level, frequency: profile.frequency, duration: profile.duration,
       availability: profile.availability, terrain: profile.terrainPreference, progression: profile.intensityPreference,
-      equipment: profile.equipment, sessionPreference: profile.sessionPreference, weeklyVolume: profile.weeklyVolume},
+      equipment: profile.equipment, nutritionEnabled: profile.nutritionEnabled,
+      sessionPreference: profile.sessionPreference, weeklyVolume: profile.weeklyVolume},
     feedback: plan.feedback?.signal || "pending", feedbackChange: plan.feedback?.adjusted || null,
     readiness: plan.readiness?.status || "general", target: plan.target || null, upcomingSessions: sessions,
     recentRides: data.completed.slice(-4).map(ride => ({duration: ride.duration, distance: ride.distance,
@@ -201,7 +202,7 @@ async function routeAPI(request, env, url) {
     ]);
     return json({ok: true}, 200, {"Set-Cookie": await logout(request, env)});
   }
-  if (!["/api/account", "/api/plan", "/api/plan/session", "/api/plan/availability", "/api/coach", "/api/coach/chat", "/api/calendar", "/api/preview"].includes(path)) throw new HttpError(404, "Page indisponible.");
+  if (!["/api/account", "/api/plan", "/api/plan/session", "/api/plan/availability", "/api/coach", "/api/coach/chat", "/api/coach/status", "/api/calendar", "/api/preview"].includes(path)) throw new HttpError(404, "Page indisponible.");
   const row = await accountRow(env.DB, user.id);
   const subscribed = Boolean(await activeSubscription(env,user.id));
   const available = !subscribed && isPremiumPreview(env);
@@ -216,6 +217,10 @@ async function routeAPI(request, env, url) {
   const preview = available && Boolean(await env.DB.prepare("SELECT user_id FROM premium_previews WHERE user_id=? AND expires_at>?").bind(user.id,Date.now()).first());
   const premium = subscribed || preview;
   if ((path === "/api/account" && method === "GET") || (path === "/api/preview" && method === "POST")) return json(accountResponse(row, decodeAccount(row, premium), user, env, preview, available));
+  if (path === "/api/coach/status" && method === "GET") {
+    await rateLimit(env.DB, "coach-status:" + user.id, 300, 5);
+    return json(await geminiStatus(env));
+  }
   if (["/api/coach", "/api/coach/chat"].includes(path) && method === "POST") {
     const data = decodeAccount(row, premium);
     if (!data.plan) throw new HttpError(422, "Crée d’abord ton programme.");

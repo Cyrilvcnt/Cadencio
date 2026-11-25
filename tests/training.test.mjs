@@ -72,3 +72,15 @@ test("a distance cap is achieved on a single ride, with a separate unknown state
   const expired = refreshProgram(plan, [], new Date("2027-01-03T12:00:00Z"));
   assert.equal(expired.readiness.status, "out");
 });
+
+test("multiple sensors and optional nutrition personalize long sessions", () => {
+  const plan = createProgram({...profile, referenceMinutes: 90, equipment: ["cadence", "power"], nutritionEnabled: true}, [], now);
+  const longRide = plan.weeks.flatMap(week => week.sessions).find(session => session.kind === "ride" && session.duration >= 75);
+  assert.ok(longRide);
+  assert.match(longRide.desc, /capteur de cadence/i);
+  assert.match(longRide.desc, /puissance/i);
+  assert.match(longRide.nutritionNote, /eau/i);
+  const withoutNutrition = createProgram({...profile, referenceMinutes: 90, equipment: [], nutritionEnabled: false}, [], now)
+    .weeks.flatMap(week => week.sessions).find(session => session.kind === "ride" && session.duration >= 75);
+  assert.equal(withoutNutrition.nutritionNote, "");
+});

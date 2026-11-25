@@ -67,7 +67,13 @@
          <small>Tu peux continuer sans capteur. Les séances donnent également des repères de souffle et de ressenti.</small></details>
         <div class="field"><label for="onboarding-terrain">Ton terrain habituel</label><select id="onboarding-terrain"><option value="mixed">Un mélange</option><option value="flat">Plutôt plat</option><option value="rolling">Vallonné</option><option value="hilly">Montagneux</option></select></div>
         <div class="field"><label for="onboarding-intensity">Le rythme de progression souhaité</label><select id="onboarding-intensity"><option value="progressive">Très progressif</option><option value="balanced" selected>Équilibré</option><option value="dynamic">Plus dynamique</option></select></div>
-        <div class="field"><label for="onboarding-equipment">Ton principal repère</label><select id="onboarding-equipment"><option value="none">Aucun capteur</option><option value="cadence">Capteur de cadence</option><option value="heart-rate">Cardiofréquencemètre</option><option value="power">Capteur de puissance</option><option value="home-trainer">Home trainer</option></select></div>
+        <fieldset class="sensor-choice"><legend>Tes capteurs et équipements</legend><p>Choisis tout ce que tu utilises. Tu peux aussi ne rien cocher.</p><div class="sensor-options">
+         <label><input type="checkbox" name="onboarding-equipment" value="cadence"><span>Cadence</span></label>
+         <label><input type="checkbox" name="onboarding-equipment" value="heart-rate"><span>Cardio</span></label>
+         <label><input type="checkbox" name="onboarding-equipment" value="power"><span>Puissance</span></label>
+         <label><input type="checkbox" name="onboarding-equipment" value="home-trainer"><span>Home trainer</span></label>
+        </div></fieldset>
+        <label class="nutrition-choice"><input type="checkbox" id="onboarding-nutrition"><span><strong>Ajouter des repères de ravitaillement</strong><small>Pour les sorties longues, Cadencio rappelle de prévoir de l’eau et un encas déjà habituel.</small></span></label>
         <div class="field"><label for="onboarding-session-preference">Les séances que tu préfères</label><select id="onboarding-session-preference"><option value="varied">Variées</option><option value="endurance">Longues et régulières</option><option value="short">Courtes et rythmées</option><option value="technique">Techniques</option></select></div>
        </section>
        <section data-wizard-step="4" hidden><h3>Ton point de départ</h3><dl id="wizard-summary" class="profile-summary"></dl></section>
@@ -350,6 +356,7 @@
        <p id="coach-advice" class="coach-detail" role="status" hidden></p>
        <div class="coach-chat" id="coach-chat" hidden>
         <div class="coach-chat-heading"><div><h3>Poser une question sur ce programme</h3><p>Gemini répond uniquement à propos de ton cycle Cadencio et de ses séances.</p></div><span class="ai-badge">Gemini</span></div>
+        <div class="coach-connection" id="coach-connection"><span class="coach-connection-dot" aria-hidden="true"></span><span id="coach-connection-text">Vérification de la connexion Gemini…</span><button class="text-link" id="coach-test" type="button">Tester à nouveau</button></div>
         <div class="coach-messages" id="coach-messages" aria-live="polite"></div>
         <form id="coach-chat-form" class="coach-chat-form"><label class="sr-only" for="coach-question">Question sur le programme</label><input id="coach-question" maxlength="500" placeholder="Ex. Pourquoi cette séance est-elle plus courte ?" required><button class="btn small" type="submit">Envoyer</button></form>
         <small>Cadencio ne remplace pas un professionnel de santé. En cas de douleur ou de malaise, arrête la séance.</small>
@@ -983,7 +990,14 @@
          </div>
          <div class="field"><label for="profile-place">Où je roule</label><select id="profile-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>         <div class="field-grid"><div class="field"><label for="profile-reference">Sortie récente de référence (min, facultatif)</label><input id="profile-reference" type="number" min="15" max="360"></div><div class="field"><label for="profile-speed">Vitesse de référence (km/h, facultatif)</label><input id="profile-speed" type="number" min="5" max="60" step="0.1"></div></div>
          <div class="field-grid"><div class="field"><label for="profile-terrain">Terrain habituel</label><select id="profile-terrain"><option value="mixed">Un mélange</option><option value="flat">Plutôt plat</option><option value="rolling">Vallonné</option><option value="hilly">Montagneux</option></select></div><div class="field"><label for="profile-intensity">Style de progression</label><select id="profile-intensity"><option value="progressive">Très progressif</option><option value="balanced">Équilibré</option><option value="dynamic">Plus dynamique</option></select></div></div>
-         <div class="field-grid"><div class="field"><label for="profile-weekly-volume">Volume actuel par semaine (min)</label><input id="profile-weekly-volume" type="number" min="0" max="1500" step="15" placeholder="Ex. 150"></div><div class="field"><label for="profile-equipment">Repère disponible</label><select id="profile-equipment"><option value="none">Aucun capteur</option><option value="cadence">Capteur de cadence</option><option value="heart-rate">Cardiofréquencemètre</option><option value="power">Capteur de puissance</option><option value="home-trainer">Home trainer</option></select></div></div>
+         <div class="field"><label for="profile-weekly-volume">Volume actuel par semaine (min)</label><input id="profile-weekly-volume" type="number" min="0" max="1500" step="15" placeholder="Ex. 150"></div>
+         <fieldset class="sensor-choice"><legend>Mes capteurs et équipements</legend><p>Coche tout ce que tu utilises. Les consignes restent aussi lisibles sans capteur.</p><div class="sensor-options" id="profile-equipment">
+          <label><input type="checkbox" name="profile-equipment" value="cadence"><span>Cadence</span></label>
+          <label><input type="checkbox" name="profile-equipment" value="heart-rate"><span>Cardio</span></label>
+          <label><input type="checkbox" name="profile-equipment" value="power"><span>Puissance</span></label>
+          <label><input type="checkbox" name="profile-equipment" value="home-trainer"><span>Home trainer</span></label>
+         </div></fieldset>
+         <label class="nutrition-choice"><input type="checkbox" id="profile-nutrition"><span><strong>Afficher des repères de ravitaillement</strong><small>Cadencio ajoute des rappels simples sur les sorties d’au moins 1 h 15, sans prescription alimentaire.</small></span></label>
          <div class="field"><label for="profile-session-preference">Séances que je préfère</label><select id="profile-session-preference"><option value="varied">Variées</option><option value="endurance">Longues et régulières</option><option value="short">Courtes et rythmées</option><option value="technique">Techniques</option></select></div>
          <p><button type="button" class="text-link" data-page="objectifs">Modifier mes objectifs</button></p>
          <label class="physio-choice"><input type="checkbox" id="profile-physio"> <span>J’accepte que Cadencio conserve mes mesures facultatives de fréquence cardiaque et de calories. Je peux retirer mon accord ici.</span></label>

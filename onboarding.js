@@ -10,6 +10,8 @@ export function installOnboarding(finish) {
   let busy = false;
   const val = name => el("onboarding-" + name).value;
   const label = name => el("onboarding-" + name).selectedOptions[0].textContent;
+  const equipmentValues = () => [...form.querySelectorAll('[name="onboarding-equipment"]:checked')].map(input => input.value);
+  const equipmentLabel = () => equipmentValues().length ? equipmentValues().map(value => ({cadence:"cadence","heart-rate":"cardio",power:"puissance","home-trainer":"home trainer"})[value]).join(", ") : "sans capteur";
   const isEvent = () => val("goal") === "target";
   const targetFields = el("onboarding-target");
   const goalField = el("onboarding-goal");
@@ -33,7 +35,8 @@ export function installOnboarding(finish) {
       for (const [term,detail] of [["Cycliste",val("name")],["Expérience",label("level")],["Pratique",label("discipline")+" · "+label("place")],
         ["Objectif",isEvent() ? [val("event"),val("km") && val("km")+" km",val("date")].filter(Boolean).join(" · ") : label("goal")],
         ["Disponibilités",val("frequency")+" sorties par semaine · "+val("duration")+" min"],["Jours",label("availability")],
-        ["Terrain et rythme",label("terrain")+" · "+label("intensity")],["Repère",label("equipment")+" · "+label("session-preference")]]) {
+        ["Terrain et rythme",label("terrain")+" · "+label("intensity")],["Repères",equipmentLabel()+" · "+label("session-preference")],
+        ["Ravitaillement",el("onboarding-nutrition").checked ? "Rappels activés sur les sorties longues" : "Sans rappel"]]) {
         const dt = document.createElement("dt"), dd = document.createElement("dd");
         dt.textContent=term; dd.textContent=detail; list.append(dt,dd);
       }
@@ -58,7 +61,7 @@ export function installOnboarding(finish) {
       frequency:Number(val("frequency")),duration:Number(val("duration")),availability:val("availability"),
       referenceMinutes:Number(val("reference")) || null, referenceSpeed:Number(val("speed")) || null,
       weeklyVolume:Number(val("weekly-volume")) || null,terrainPreference:val("terrain"),intensityPreference:val("intensity"),
-      equipment:val("equipment"),sessionPreference:val("session-preference"),onboardingComplete:true};
+      equipment:equipmentValues(),nutritionEnabled:el("onboarding-nutrition").checked,sessionPreference:val("session-preference"),onboardingComplete:true};
     try { await finish(profile,create); }
     catch (e) { el("onboarding-error").textContent=e.message; }
     finally { busy=false; buttons.forEach(b=>b.disabled=false); }

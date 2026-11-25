@@ -7,6 +7,18 @@ if (location.protocol === "file:") {
   document.querySelectorAll("[data-app-link]").forEach(link => {link.href="#lancer";});
 } else initCampaignPreferences();
 
+const revealItems = document.querySelectorAll("[data-reveal]");
+if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add("is-visible");
+      observer.unobserve(entry.target);
+    }
+  }, {threshold: .12});
+  revealItems.forEach(item => observer.observe(item));
+} else revealItems.forEach(item => item.classList.add("is-visible"));
+
 const scenarios = {
   hard: {time: 50, change: "−10 min", session: "Endurance allégée", reason: "Effort plus difficile et vitesse en retrait sur des parcours comparables. La prochaine sortie reste facile.", parts: [10, 30, 10]},
   normal: {time: 60, change: "Durée stable", session: "Endurance régulière", reason: "Tu es à l’aise et tes repères sont stables. La prochaine sortie reste telle qu’elle est prévue.", parts: [15, 35, 10]},

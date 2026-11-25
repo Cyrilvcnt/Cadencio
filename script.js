@@ -41,7 +41,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       availability: "week",
       terrainPreference: "mixed",
       intensityPreference: "balanced",
-      equipment: "none",
+      equipment: [],
+      nutritionEnabled: false,
       sessionPreference: "varied",
       weeklyVolume: null
     },
@@ -71,6 +72,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
   let editingGoalId = null;
   let focusedSessionId = "";
   let coachAvailable = false;
+  let coachConnection = "unknown";
+  let coachStatusLoaded = false;
   let sponsor = null;
   let adsense = null;
   let adsenseLoaded = false;
@@ -78,9 +81,12 @@ import {escapeHtml, renderWorkout} from "./workout.js";
 
   function normaliseStoredState(saved) {
     const data = saved && typeof saved === "object" ? saved : {};
+    const storedProfile = {...DEFAULTS.profile, ...(data.profile || {})};
+    storedProfile.equipment = Array.isArray(storedProfile.equipment)
+      ? storedProfile.equipment : storedProfile.equipment && storedProfile.equipment !== "none" ? [storedProfile.equipment] : [];
     return {
       ...structuredClone(DEFAULTS), ...data,
-      profile: {...DEFAULTS.profile, ...(data.profile || {})},
+      profile: storedProfile,
       goals: Array.isArray(data.goals) ? data.goals : [],
       completed: Array.isArray(data.completed) ? data.completed : [],
       planArchives: Array.isArray(data.planArchives) ? data.planArchives : [],
@@ -709,9 +715,37 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       document.getElementById("readiness-detail").textContent = plan.readiness.text;
       document.getElementById("revise-target").hidden = !plan.target || plan.target.type === "other";
     }
-    document.getElementById("coach-button").hidden = !coachAvailable;
+    document.getElementById("coach-button").hidden = coachConnection !== "connected";
     document.getElementById("coach-button").textContent = state.premium ? "Obtenir mon bilan Gemini approfondi" : "Demander un éclairage à Gemini";
-    document.getElementById("coach-chat").hidden = !coachAvailable;
+    document.getElementById("coach-chat").hidden = false;
+    document.getElementById("coach-chat-form").hidden = coachConnection !== "connected";
+    if (!coachStatusLoaded) void loadCoachStatus();
+  }
+
+  function paintCoachStatus(result = null) {
+    const connection = document.getElementById("coach-connection");
+    const text = document.getElementById("coach-connection-text");
+    connection.dataset.state = result?.connected ? "connected" : result ? "error" : "checking";
+    text.textContent = result?.message || "Vérification de la connexion Gemini…";
+    document.getElementById("coach-test").hidden = !result || result.connected;
+  }
+
+  async function loadCoachStatus(force = false) {
+    if (coachStatusLoaded && !force) return;
+    coachStatusLoaded = true;
+    coachConnection = "checking";
+    paintCoachStatus();
+    try {
+      const result = await api("/api/coach/status");
+      coachConnection = result.connected ? "connected" : "error";
+      coachAvailable = result.configured;
+      paintCoachStatus(result);
+    } catch (error) {
+      coachConnection = "error";
+      paintCoachStatus({connected: false, message: error.message});
+    }
+    document.getElementById("coach-button").hidden = coachConnection !== "connected";
+    document.getElementById("coach-chat-form").hidden = coachConnection !== "connected";
   }
 
   function renderProgramme() {
@@ -827,6 +861,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
         <div class="session-body">
           <p>${escapeHtml(session.focus || session.desc || session.short || "")}</p>
           ${workout}
+          ${session.nutritionNote ? `<p class="session-nutrition"><strong>Ravitaillement</strong> · ${escapeHtml(session.nutritionNote)}</p>` : ""}
           ${completed ? `<div class="completed-summary">Sortie enregistrée · ${formatDistance(completed.distance)} · ${completed.duration} min · ${formatSpeed(completed.averageSpeed)}</div>` : ""}
           ${eventDay && session.goalNote ? `<p class="notice">${escapeHtml(session.goalNote)}</p>` : ""}
           ${actions ? `<div class="session-actions">${actions}</div>` : ""}
@@ -1034,7 +1069,9 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     document.getElementById("profile-speed").value = profile.referenceSpeed ?? "";
     document.getElementById("profile-terrain").value = profile.terrainPreference || "mixed";
     document.getElementById("profile-intensity").value = profile.intensityPreference || "balanced";
-    document.getElementById("profile-equipment").value = profile.equipment || "none";
+    const equipment = Array.isArray(profile.equipment) ? profile.equipment : profile.equipment && profile.equipment !== "none" ? [profile.equipment] : [];
+    document.querySelectorAll('[name="profile-equipment"]').forEach(input => { input.checked = equipment.includes(input.value); });
+    document.getElementById("profile-nutrition").checked = Boolean(profile.nutritionEnabled);
     document.getElementById("profile-session-preference").value = profile.sessionPreference || "varied";
     document.getElementById("profile-weekly-volume").value = profile.weeklyVolume ?? "";
     document.getElementById("storage-explained").textContent = authConfig.local ? "Sur cet ordinateur, le serveur enregistre ton compte et ton carnet dans la base SQLite .local-data/cadencio.sqlite. Effacer les cookies ferme ta session. Reconnecte-toi sur le même serveur pour retrouver tes sorties." : "Ton carnet est conservé dans la base en ligne D1. Le même compte sur ce site retrouve les mêmes données sur un autre appareil. Effacer les cookies te déconnecte.";
@@ -1053,14 +1090,15 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     const profileLabels = {
       terrain: {mixed:"Mixte",flat:"Plat",rolling:"Vallonné",hilly:"Montagneux"},
       intensity: {progressive:"Très progressif",balanced:"Équilibré",dynamic:"Plus dynamique"},
-      equipment: {none:"Sans capteur",cadence:"Cadence","heart-rate":"Fréquence cardiaque",power:"Puissance","home-trainer":"Home trainer"},
+      equipment: {cadence:"Cadence","heart-rate":"Fréquence cardiaque",power:"Puissance","home-trainer":"Home trainer"},
       sessions: {varied:"Variées",endurance:"Longues et régulières",short:"Courtes et rythmées",technique:"Techniques"}
     };
     document.getElementById("training-profile-summary").innerHTML = [
       ["Terrain", profileLabels.terrain[profile.terrainPreference || "mixed"]],
       ["Progression", profileLabels.intensity[profile.intensityPreference || "balanced"]],
       ["Séances préférées", profileLabels.sessions[profile.sessionPreference || "varied"]],
-      ["Repère", profileLabels.equipment[profile.equipment || "none"]],
+      ["Capteurs", equipment.length ? equipment.map(item => profileLabels.equipment[item]).filter(Boolean).join(", ") : "Sans capteur"],
+      ["Ravitaillement", profile.nutritionEnabled ? "Rappels sur les sorties longues" : "Sans rappel"],
       ["Volume actuel", profile.weeklyVolume ? profile.weeklyVolume + " min / semaine" : "À préciser"]
     ].map(([label,value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
 
@@ -1723,7 +1761,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     state.profile.referenceSpeed=Number(document.getElementById("profile-speed").value) || null;
     state.profile.terrainPreference=document.getElementById("profile-terrain").value;
     state.profile.intensityPreference=document.getElementById("profile-intensity").value;
-    state.profile.equipment=document.getElementById("profile-equipment").value;
+    state.profile.equipment=[...document.querySelectorAll('[name="profile-equipment"]:checked')].map(input => input.value);
+    state.profile.nutritionEnabled=document.getElementById("profile-nutrition").checked;
     state.profile.sessionPreference=document.getElementById("profile-session-preference").value;
     state.profile.weeklyVolume=Number(document.getElementById("profile-weekly-volume").value) || null;
     state.profile.name = name;
@@ -1797,6 +1836,10 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       advice.textContent = (result.source === "gemini" ? "Conseil personnalisé par Gemini · " : "Conseil Cadencio · ") + result.advice;
     } catch (error) { advice.textContent = error.message; }
     finally { button.disabled = false; }
+  });
+  document.getElementById("coach-test").addEventListener("click", () => {
+    coachStatusLoaded = false;
+    void loadCoachStatus(true);
   });
 
   document.getElementById("coach-chat-form").addEventListener("submit", async event => {

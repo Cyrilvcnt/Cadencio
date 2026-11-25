@@ -12,6 +12,7 @@ export const text = (value, limit) => typeof value === "string" ? value.trim().s
 const choice = (value, choices, fallback) => choices.includes(value) ? value : fallback;
 const object = value => value && typeof value === "object" && !Array.isArray(value);
 const allowedDisciplines = ["route", "gravel", "vtt", "urbain", "loisir"];
+const allowedEquipment = ["cadence", "heart-rate", "power", "home-trainer"];
 const objectives = ["general", "maintien", "endurance", "regularite", "technique", "longues-sorties"];
 const targetTypes = ["distance", "duration", "event", "regularity", "other"];
 
@@ -19,6 +20,11 @@ function number(value, min, max, otherwise = null) {
   if (value === "" || value === null || value === undefined) return otherwise;
   const numeric = Number(value);
   return Number.isFinite(numeric) && numeric >= min && numeric <= max ? numeric : otherwise;
+}
+
+function choices(value, allowed) {
+  const values = Array.isArray(value) ? value : value && value !== "none" ? [value] : [];
+  return [...new Set(values.filter(item => allowed.includes(item)))];
 }
 
 function dateOnly(value) {
@@ -58,7 +64,8 @@ function profileData(input, previous = {}, now = new Date(), allowConsentChange 
     availability: choice(p.availability, ["week", "weekend", "flex"], "flex"),
     terrainPreference: choice(p.terrainPreference, ["flat", "rolling", "hilly", "mixed"], "mixed"),
     intensityPreference: choice(p.intensityPreference, ["progressive", "balanced", "dynamic"], "balanced"),
-    equipment: choice(p.equipment, ["none", "cadence", "heart-rate", "power", "home-trainer"], "none"),
+    equipment: choices(p.equipment, allowedEquipment),
+    nutritionEnabled: p.nutritionEnabled === true,
     sessionPreference: choice(p.sessionPreference, ["varied", "endurance", "short", "technique"], "varied"),
     weeklyVolume: number(p.weeklyVolume, 0, 1500),
     goal: generalGoal, generalGoal,
@@ -131,7 +138,7 @@ function legacySession(raw, planId, weekNumber, index, allowOriginal = true) {
     date:dateOnly(item.date), kind: choice(item.kind, ["ride", "recovery", "event"], "ride"), duration: clockMinutes(item.duration),
     day: text(item.day, 50), title: text(item.title, 90) || "Sortie vélo", short: text(item.short, 180),
     focus: text(item.focus, 270), intensity: text(item.intensity, 100), desc: text(item.desc, 600),
-    goalNote: text(item.goalNote, 600), segments
+    goalNote: text(item.goalNote, 600), nutritionNote: text(item.nutritionNote, 350), segments
   };
 }
 

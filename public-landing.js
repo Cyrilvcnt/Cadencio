@@ -158,6 +158,17 @@
       link.href = "#lancer";
     });
   } else initCampaignPreferences();
+  var revealItems = document.querySelectorAll("[data-reveal]");
+  if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("is-visible");
+        observer.unobserve(entry.target);
+      }
+    }, { threshold: 0.12 });
+    revealItems.forEach((item) => observer.observe(item));
+  } else revealItems.forEach((item) => item.classList.add("is-visible"));
   var scenarios = {
     hard: { time: 50, change: "\u221210 min", session: "Endurance all\xE9g\xE9e", reason: "Effort plus difficile et vitesse en retrait sur des parcours comparables. La prochaine sortie reste facile.", parts: [10, 30, 10] },
     normal: { time: 60, change: "Dur\xE9e stable", session: "Endurance r\xE9guli\xE8re", reason: "Tu es \xE0 l\u2019aise et tes rep\xE8res sont stables. La prochaine sortie reste telle qu\u2019elle est pr\xE9vue.", parts: [15, 35, 10] },

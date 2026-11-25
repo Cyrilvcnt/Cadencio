@@ -136,16 +136,38 @@ export async function updateFromStripe(env, body, signature) {
   return {handled: true};
 }
 
-const fallbackAdvice = context => {
-  const feedback = context.feedback;
-  if (feedback === "fatigue") return "Ta dernière sensation invite à privilégier la récupération. Reporte la prochaine sortie si tu ne retrouves pas un niveau d’énergie habituel.";
-  if (context.readiness === "out") return "Ton cap paraît ambitieux au regard des repères actuels. Une étape intermédiaire ou une échéance plus lointaine rendrait la progression plus réaliste.";
-  return `Ton cycle « ${context.title || "Cadencio"} » progresse par petites étapes. Garde l’effort prévu, utilise le test de la parole et adapte la durée si tes sensations se dégradent.`;
-};
-
 function modelName(env) {
   const model = text(env.GEMINI_MODEL || "gemini-3.1-flash-lite", 70);
   return /^[a-z0-9.-]+$/.test(model) ? model : "";
+}
+
+function geminiFailure(status) {
+  if (status === 400) return "Gemini a refusé la requête. Vérifie le modèle configuré.";
+  if (status === 401 || status === 403) return "La clé Gemini est refusée. Vérifie sa valeur et ses restrictions dans Google AI Studio.";
+  if (status === 404) return "Le modèle Gemini configuré n’est pas disponible pour cette clé.";
+  if (status === 429) return "Le quota Gemini est atteint. Vérifie les limites du projet dans Google AI Studio.";
+  if (status >= 500) return "Le service Gemini est momentanément indisponible.";
+  return "Gemini n’a pas accepté la demande (erreur " + status + ").";
+}
+
+export async function geminiStatus(env) {
+  if (!env.GEMINI_API_KEY) return {configured: false, connected: false, model: modelName(env), message: "Clé GEMINI_API_KEY absente de cet environnement Cloudflare."};
+  const model = modelName(env);
+  if (!model) return {configured: true, connected: false, model: "", message: "Le nom du modèle Gemini est invalide."};
+  try {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY},
+      body: JSON.stringify({contents: [{parts: [{text: "Réponds uniquement par OK."}]}], generationConfig: {temperature: 0, maxOutputTokens: 8}}),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return {configured: true, connected: false, model, message: geminiFailure(response.status)};
+    const result = await response.json();
+    const answer = result.candidates?.[0]?.content?.parts?.some(part => typeof part.text === "string");
+    return answer ? {configured: true, connected: true, model, message: "Gemini est connecté · " + model}
+      : {configured: true, connected: false, model, message: "Gemini a répondu sans contenu exploitable."};
+  } catch {
+    return {configured: true, connected: false, model, message: "Impossible de joindre Gemini depuis Cloudflare pour le moment."};
+  }
 }
 
 async function askGemini(env, context, question = "", premium = false) {
@@ -166,12 +188,16 @@ async function askGemini(env, context, question = "", premium = false) {
         }, required: ["withinScope", "answer"], additionalProperties: false}
       }}), signal: AbortSignal.timeout(9000)
     });
-    if (!response.ok) return null;
+    if (!response.ok) throw new HttpError(502, geminiFailure(response.status));
     const result = await response.json();
     const parsed = JSON.parse(result.candidates?.[0]?.content?.parts?.at(-1)?.text || "{}");
     const answer = text(parsed.answer, 1400);
-    return answer ? {withinScope: parsed.withinScope === true, answer} : null;
-  } catch { return null; }
+    if (!answer) throw new HttpError(502, "Gemini a répondu sans contenu exploitable.");
+    return {withinScope: parsed.withinScope === true, answer};
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, "Impossible de joindre Gemini depuis Cloudflare pour le moment.");
+  }
 }
 
 export async function coach(env, user, context, question = "", premium = false) {
@@ -181,9 +207,7 @@ export async function coach(env, user, context, question = "", premium = false) 
   await rateLimit(env.DB, (cleanQuestion ? "coach-chat:" : "coach:") + user.id, 3600, cleanQuestion ? (premium ? 20 : 8) : (premium ? 12 : 4));
   const result = await askGemini(env, context, cleanQuestion, premium);
   if (result && !result.withinScope) return {source: "gemini", refused: true, advice: "Je peux uniquement répondre aux questions liées à ton programme Cadencio, à ses séances et à leur adaptation."};
-  if (result) return {source: "gemini", refused: false, advice: result.answer};
-  if (cleanQuestion) throw new HttpError(502, "Gemini ne peut pas répondre pour le moment. Réessaie dans quelques instants.");
-  return {source: "cadencio", refused: false, advice: fallbackAdvice(context)};
+  return {source: "gemini", refused: false, advice: result.answer};
 }
 
 export function sponsorFor(env) {

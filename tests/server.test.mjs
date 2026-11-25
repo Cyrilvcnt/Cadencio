@@ -45,6 +45,17 @@ test("the account screen only offers secure email links and uses the new logo", 
   assert.match(client, /Recevoir mon lien sécurisé/);
 });
 
+test("Gemini status explains a missing environment key without hiding the cause", async () => {
+  const app = harness();
+  const user = await login(app, "gemini-status@example.test");
+  const response = await app.request("/api/coach/status", {cookie: user.cookie, includeOrigin: false});
+  assert.equal(response.status, 200);
+  const status = await response.json();
+  assert.equal(status.configured, false);
+  assert.equal(status.connected, false);
+  assert.match(status.message, /GEMINI_API_KEY absente/);
+});
+
 test("authentication links allow 10 requests per email and 20 per IP each hour", async () => {
   const byEmail = harness({RATE_LIMIT_SECRET: "test-rate-limit-secret"});
   for (let attempt = 1; attempt <= 10; attempt += 1) {

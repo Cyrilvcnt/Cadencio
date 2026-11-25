@@ -69,13 +69,20 @@ function terrainCue(profile) {
 }
 
 function equipmentCue(profile) {
-  return ({
+  const labels = {
     cadence: "Ton capteur de cadence peut servir de repère, mais la fluidité et le souffle restent prioritaires.",
     "heart-rate": "Utilise ton cardio uniquement comme repère complémentaire : les sensations et le test de la parole priment.",
     power: "La puissance peut servir de repère complémentaire, sans chercher à tenir une valeur si le ressenti se dégrade.",
-    "home-trainer": "Sur home trainer, règle la résistance pour retrouver le même niveau d’effort perçu.",
-    none: "Aucun capteur n’est nécessaire : suis l’échelle d’effort et le test de la parole."
-  })[profile.equipment || "none"];
+    "home-trainer": "Sur home trainer, règle la résistance pour retrouver le même niveau d’effort perçu."
+  };
+  const equipment = Array.isArray(profile.equipment) ? profile.equipment : profile.equipment && profile.equipment !== "none" ? [profile.equipment] : [];
+  return equipment.length ? equipment.map(item => labels[item]).filter(Boolean).join(" ")
+    : "Aucun capteur n’est nécessaire : suis l’échelle d’effort et le test de la parole.";
+}
+
+function nutritionCue(profile, minutes) {
+  if (!profile.nutritionEnabled || minutes < 75) return "";
+  return "Ravitaillement activé : pars avec de l’eau et un encas que tu tolères déjà, puis bois régulièrement sans attendre d’avoir très soif.";
 }
 
 function buildBasePlan(profile, capacity) {
@@ -217,7 +224,8 @@ function buildBasePlan(profile, capacity) {
         focus: rideType.focus,
         duration: rideDuration,
         intensity: rideTypeIndex === 2 ? "Contrôlée · 5/10 max" : rideTypeIndex === 1 ? "Technique · 4/10" : "Facile · 2 à 3/10",
-        desc: `${rideType.description} ${terrainCue(profile)} ${equipmentCue(profile)}`,
+        desc: `${rideType.description} ${terrainCue(profile)} ${equipmentCue(profile)} ${nutritionCue(profile, rideDuration)}`.trim(),
+        nutritionNote: nutritionCue(profile, rideDuration),
         goalNote: lighterWeek
           ? "Semaine allégée : garde des sensations faciles et n'essaie pas de compenser les séances raccourcies."
           : `Semaine ${weekNumber} : garde une marge de confort et adapte la sortie à ton énergie du jour.`,
@@ -362,7 +370,7 @@ export function createProgram(profile, activities = [], now = new Date()) {
   plan.settings = {level:profile.level, generalGoal:profile.generalGoal, goal:profile.goal, goalMode:profile.goalMode,
     discipline:profile.discipline, availability:profile.availability,ridingPlace:profile.ridingPlace || "both", frequency:profile.frequency,duration:profile.duration,
     terrainPreference:profile.terrainPreference, intensityPreference:profile.intensityPreference, equipment:profile.equipment,
-    sessionPreference:profile.sessionPreference, weeklyVolume:profile.weeklyVolume};
+    nutritionEnabled:profile.nutritionEnabled, sessionPreference:profile.sessionPreference, weeklyVolume:profile.weeklyVolume};
   plan.capMinutes = capacity.capMinutes;
   plan.discipline = profile.discipline;
   plan.referenceMinutes = Number(profile.referenceMinutes) || null;
