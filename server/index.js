@@ -266,7 +266,7 @@ function verificationPage(code, error = "") {
 const appPaths = new Set(["/connexion", "/inscription", "/mon-espace"]);
 const operator = (env) => {
   const name = text(env.PUBLIC_OPERATOR_NAME, 120);
-  const email = text(env.PUBLIC_OPERATOR_EMAIL, 254);
+  const email = text(env.PUBLIC_CONTACT_EMAIL || "contact@cadencio.eu", 254);
   return name && /^\S+@\S+\.\S+$/.test(email)
     ? "<p>Responsable de Cadencio : " + escape(name) + '. Pour exercer tes droits, écris à <a href="mailto:' + escape(email) + '">' + escape(email) + "</a>.</p>"
     : "<p>Cette version de prévisualisation est réservée aux essais.</p>";

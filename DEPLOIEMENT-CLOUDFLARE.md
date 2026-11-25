@@ -28,7 +28,8 @@ Ajoute ces variables dans **Workers & Pages → ton projet → Settings → Vari
 | `RESEND_API_KEY` | secret | clé API Resend |
 | `RATE_LIMIT_SECRET` | secret | valeur aléatoire longue |
 | `PUBLIC_OPERATOR_NAME` | texte | nom du responsable du site |
-| `PUBLIC_OPERATOR_EMAIL` | texte | adresse de contact |
+| `PUBLIC_OPERATOR_EMAIL` | texte | adresse administrative de l’exploitant, utilisée notamment pour la facturation en production |
+| `PUBLIC_CONTACT_EMAIL` | texte | `contact@cadencio.eu`, adresse publique affichée dans Confidentialité |
 
 Le formulaire demande uniquement l’adresse e-mail. Cadencio envoie un lien sécurisé à usage unique, valable 15 minutes. Le premier lien crée le compte ; les suivants rouvrent le même compte et retrouvent ses données. Aucun mot de passe n’est demandé ni conservé. Lors de la première demande après cette mise à jour, les anciennes empreintes éventuellement présentes sont effacées de D1.
 
