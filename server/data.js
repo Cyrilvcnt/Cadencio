@@ -97,6 +97,7 @@ function activityData(item, index, profile, today) {
     sessionId: text(item.sessionId, 120) || null, date, createdAt: timestamp(item.createdAt) || date,
     duration, distance, averageSpeed: distance === null ? null : distance * 60 / duration, discipline,
     feeling: choice(item.feeling, ["facile", "confortable", "difficile", "fatigue"], ""),
+    breathing: choice(item.breathing, ["facile", "controlee", "marquee", "inhabituelle"], ""),
     terrain: choice(item.terrain, ["flat", "rolling", "hilly", "indoor", "unknown"], "unknown"),
     conditions: choice(item.conditions, ["normal", "affected", "unknown"], "unknown"),
     notes: text(item.notes, 500),

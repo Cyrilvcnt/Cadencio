@@ -415,6 +415,8 @@ function orderedRides(activities) {
 }
 
 function adaptationSignal(ride, previous, comparison, previousComparison) {
+  if (ride.breathing === "inhabituelle") return "breathing_unusual";
+  if (ride.breathing === "marquee" && ride.feeling !== "facile") return comparison?.percent <= -8 ? "effort_speed" : "breathing_hard";
   if (ride.feeling === "fatigue") return "fatigue";
   if (ride.feeling === "difficile") return comparison?.percent <= -8 ? "effort_speed" : "effort";
   if (comparison?.percent <= -8) return previousComparison?.percent <= -8 ? "slow_twice" : "slow_once";
@@ -466,7 +468,7 @@ function feedback(plan, activities, today, schedule) {
     const previousComparison = previous && rideComparison(previous.ride, rides.slice(0, previous.index));
     signal = adaptationSignal(last.ride, previous?.ride, comparison, previousComparison);
   }
-  const reductions = {fatigue: 0.8, effort_speed: 0.85, effort: 0.9, slow_twice: 0.9};
+  const reductions = {breathing_unusual: 0.8, fatigue: 0.8, effort_speed: 0.85, breathing_hard: 0.9, effort: 0.9, slow_twice: 0.9};
   const options = [];
   for (const week of plan.weeks) {
     for (const [index,session] of week.sessions.entries()) {
@@ -549,7 +551,9 @@ export function refreshProgram(plan, activities = [], now = new Date(), schedule
 }
 
 export function feedbackText(signal) {
-  return ({fatigue: "Tu as indiqué de la fatigue après ta sortie. La prochaine séance privilégie la récupération.",
+  return ({breathing_unusual: "Tu as signalé une respiration inhabituelle. La prochaine séance est allégée. Ne reprends pas un effort soutenu si la gêne continue.",
+    breathing_hard: "Ta respiration était plus difficile que prévu. La prochaine séance reste facile pour retrouver un effort contrôlé.",
+    fatigue: "Tu as indiqué de la fatigue après ta sortie. La prochaine séance privilégie la récupération.",
     effort_speed: "L’effort était plus difficile et la vitesse a baissé sur des parcours comparables.",
     effort: "L’effort était plus difficile que prévu. La prochaine sortie reste facile.",
     slow_twice: "Deux sorties comparables en retrait invitent à alléger la prochaine séance.",

@@ -54,6 +54,15 @@ export function authConfig(env) {
   return {mode: "email", local: env.LOCAL_PREVIEW === true, ready: env.LOCAL_PREVIEW === true || Boolean(env.RESEND_API_KEY && env.MAIL_FROM && /^https:\/\//.test(env.SITE_ORIGIN || "") && env.RATE_LIMIT_SECRET)};
 }
 
+function signInOrigin(request, env) {
+  const requested = new URL(request.url);
+  // Cloudflare Pages previews have their own cookie scope. A link that points
+  // back to cadencio.eu would authenticate production, not the preview that
+  // requested it. Only trust Cloudflare's own preview hostnames here.
+  if (requested.protocol === "https:" && requested.hostname.endsWith(".pages.dev")) return requested.origin;
+  return env.LOCAL_PREVIEW === true ? requested.origin : env.SITE_ORIGIN;
+}
+
 export async function userFromRequest(request, env) {
   if (env.AUTH_MODE === "sites") {
     const subject = text(request.headers.get("oai-authenticated-user-id"), 255);
@@ -86,7 +95,7 @@ export async function startSignIn(request, env, input) {
   const code = token();
   const tokenHash = await digest(code);
   await env.DB.prepare("INSERT INTO login_links (token_hash,email,expires_at) VALUES (?,?,?)").bind(tokenHash, email, now + 15 * 60_000).run();
-  const link = new URL("/auth/verification", env.LOCAL_PREVIEW === true ? request.url : env.SITE_ORIGIN);
+  const link = new URL("/auth/verification", signInOrigin(request, env));
   link.searchParams.set("code", code);
   if (env.LOCAL_PREVIEW === true) return {sent: true, localLink: link.href};
   if (link.protocol !== "https:") throw new HttpError(503, "La connexion par e-mail est indisponible.");

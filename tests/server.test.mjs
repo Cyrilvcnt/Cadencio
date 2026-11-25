@@ -88,6 +88,25 @@ test("authentication links allow 10 requests per email and 20 per IP each hour",
   })).status, 429);
 });
 
+test("a Cloudflare preview receives a sign-in link for its own cookie scope", async () => {
+  const DB = localDatabase();
+  const env = {DB, LOCAL_PREVIEW: false, AUTH_MODE: "email", SITE_ORIGIN: "https://cadencio.eu",
+    RESEND_API_KEY: "re_test", MAIL_FROM: "Cadencio <connexion@auth.cadencio.eu>", RATE_LIMIT_SECRET: "preview-test-secret"};
+  const run = createHandler(() => null);
+  const originalFetch = globalThis.fetch;
+  let payload;
+  globalThis.fetch = async (_url, options) => { payload = JSON.parse(options.body); return new Response("{}", {status: 200}); };
+  try {
+    const response = await run(new Request("https://preview-capteurs.velopulse-c21.pages.dev/api/auth/link", {
+      method: "POST", headers: {Origin: "https://preview-capteurs.velopulse-c21.pages.dev", "Content-Type": "application/json"},
+      body: JSON.stringify({email: "preview@example.test"})
+    }), env);
+    assert.equal(response.status, 200);
+    assert.match(payload.text, /https:\/\/preview-capteurs\.velopulse-c21\.pages\.dev\/auth\/verification\?code=/);
+    assert.doesNotMatch(payload.text, /https:\/\/cadencio\.eu\/auth\/verification/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("one-time authentication, account isolation, conflict detection and deletion", async () => {
   const app = harness();
   assert.equal((await app.request("/api/account")).status, 401);

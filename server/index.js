@@ -140,7 +140,7 @@ function coachContext(data, premium) {
     feedback: plan.feedback?.signal || "pending", feedbackChange: plan.feedback?.adjusted || null,
     readiness: plan.readiness?.status || "general", target: plan.target || null, upcomingSessions: sessions,
     recentRides: data.completed.slice(-4).map(ride => ({duration: ride.duration, distance: ride.distance,
-      feeling: ride.feeling, terrain: ride.terrain, conditions: ride.conditions}))
+      feeling: ride.feeling, breathing: ride.breathing, terrain: ride.terrain, conditions: ride.conditions}))
   };
 }
 

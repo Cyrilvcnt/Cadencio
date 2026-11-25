@@ -971,7 +971,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
         ${extras.length ? `<div class="activity-secondary-metrics">${extras.map(([value, suffix, label]) => `<div class="activity-secondary-metric"><strong>${metricText(Number(value), suffix)}</strong><span>${label}</span></div>`).join("")}</div>` : `<div class="empty-note">Aucune mesure complémentaire renseignée pour cette sortie.</div>`}
         ${item.notes ? `<p class="activity-card-notes">${escapeHtml(item.notes)}</p>` : ""}</details>
         <div class="activity-card-footer">
-          <span class="activity-feeling">${escapeHtml(feelingLabel(item.feeling))}</span>
+          <span class="activity-feeling">${escapeHtml(feelingLabel(item.feeling))} · ${escapeHtml(breathingLabel(item.breathing))}</span>
           <div class="activity-actions"><button class="btn outline small" data-edit-activity="${escapeHtml(item.id)}" type="button">Modifier</button><button class="btn plain small" data-delete-activity="${escapeHtml(item.id)}" type="button">Supprimer</button></div>
         </div>
       </article>
@@ -1307,6 +1307,10 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     return labels[value] || "Ressenti non renseigné";
   }
 
+  function breathingLabel(value) {
+    return ({facile: "Respiration facile", controlee: "Respiration contrôlée", marquee: "Respiration difficile", inhabituelle: "Respiration inhabituelle"})[value] || "Respiration non renseignée";
+  }
+
   function openActivityModal(session = null, activity = null) {
     editingActivityId = activity?.id || null;
     const sessionSelect = document.getElementById("activity-session");
@@ -1342,6 +1346,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     document.getElementById("activity-hours").value = Math.floor(duration / 60);
     document.getElementById("activity-minutes").value = duration % 60;
     document.getElementById("activity-feeling").value = activity?.feeling || "confortable";
+    document.getElementById("activity-breathing").value = activity?.breathing || "controlee";
     document.getElementById("activity-extra").open = Boolean(activity && [
       activity.averageHeartRate, activity.averageCadence, activity.elevationGain, activity.averagePower, activity.calories
     ].some(value => value != null));
@@ -1448,6 +1453,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
       duration,
       averageSpeed: distance===null?null:Math.round((distance / (duration / 60)) * 10) / 10,
       feeling,
+      breathing: document.getElementById("activity-breathing").value,
       notes: document.getElementById("activity-notes").value.trim(),
       ...optionalMetrics
     };
@@ -1966,7 +1972,7 @@ import {escapeHtml, renderWorkout} from "./workout.js";
     }
 
     const rows = [
-      ["Date", "Séance", "Distance (km)", "Durée (min)", "Vitesse moyenne (km/h)", "FC moyenne (bpm)", "Cadence moyenne (tr/min)", "Dénivelé positif (m)", "Puissance moyenne (W)", "Calories (kcal)", "Ressenti"],
+      ["Date", "Séance", "Distance (km)", "Durée (min)", "Vitesse moyenne (km/h)", "FC moyenne (bpm)", "Cadence moyenne (tr/min)", "Dénivelé positif (m)", "Puissance moyenne (W)", "Calories (kcal)", "Ressenti", "Respiration"],
       ...state.completed.map(item => [
         new Date(item.date).toLocaleDateString("fr-FR"),
         item.title,
@@ -1978,7 +1984,8 @@ import {escapeHtml, renderWorkout} from "./workout.js";
         item.elevationGain ?? "",
         item.averagePower ?? "",
         item.calories ?? "",
-        feelingLabel(item.feeling)
+        feelingLabel(item.feeling),
+        breathingLabel(item.breathing)
       ])
     ];
 

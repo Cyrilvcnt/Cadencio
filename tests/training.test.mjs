@@ -49,6 +49,14 @@ test("fatigue reduces a future ride once and removal restores it", () => {
   assert.equal(refreshProgram(updated, history, now).weeks[0].sessions[0].duration, original.duration);
 });
 
+test("an unusual breathing report lightens the next ride", () => {
+  const plan = createProgram(profile, history, now);
+  const report = ride("2026-11-21", 4, {breathing: "inhabituelle"});
+  const updated = refreshProgram(plan, [...history, report], now);
+  assert.equal(updated.feedback.signal, "breathing_unusual");
+  assert.ok(updated.feedback.adjusted.after < updated.feedback.adjusted.before);
+});
+
 test("two comparable slower rides lower duration and two easy rides add up to five minutes", () => {
   const plan = createProgram(profile, history, now);
   const slower = [ride("2026-11-21", 4, {distance: 18}), ride("2026-11-22", 5, {distance: 18})];
