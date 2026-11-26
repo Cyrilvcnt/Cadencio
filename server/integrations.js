@@ -149,6 +149,25 @@ function keyLooksValid(key) {
   return /^(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,})$/.test(key);
 }
 
+function modelCandidates(env) {
+  return [...new Set([modelName(env), "gemini-3.8-flash", "gemini-3.5-flash-lite"].filter(Boolean))];
+}
+
+async function requestGemini(env, key, payload, timeout = 9000) {
+  let lastResponse;
+  let lastModel = modelName(env);
+  for (const model of modelCandidates(env)) {
+    lastModel = model;
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": key},
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(timeout)
+    });
+    lastResponse = response;
+    if (response.ok || ![404, 503].includes(response.status)) return {response, model};
+  }
+  return {response: lastResponse, model: lastModel};
+}
+
 async function geminiFailure(response) {
   let providerStatus = "";
   try { providerStatus = String((await response.clone().json())?.error?.status || ""); } catch {}
@@ -169,16 +188,13 @@ export async function geminiStatus(env) {
   const model = modelName(env);
   if (!model) return {configured: true, connected: false, model: "", message: "Le nom du modèle Gemini est invalide."};
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": key},
-      body: JSON.stringify({contents: [{parts: [{text: "Réponds uniquement par OK."}]}], generationConfig: {temperature: 0, maxOutputTokens: 8}}),
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok) return {configured: true, connected: false, model, message: await geminiFailure(response)};
-    const result = await response.json();
-    const answer = result.candidates?.[0]?.content?.parts?.some(part => typeof part.text === "string");
-    return answer ? {configured: true, connected: true, model, message: "Gemini est connecté · " + model}
-      : {configured: true, connected: false, model, message: "Gemini a répondu sans contenu exploitable."};
+    const request = await requestGemini(env, key, {contents: [{parts: [{text: "Réponds uniquement par OK."}]}], generationConfig: {temperature: 0, maxOutputTokens: 8}}, 8000);
+    const {response} = request;
+    if (!response.ok) return {configured: true, connected: false, model: request.model, message: await geminiFailure(response)};
+    const payload = await response.json();
+    const answer = payload.candidates?.[0]?.content?.parts?.some(part => typeof part.text === "string");
+    return answer ? {configured: true, connected: true, model: request.model, message: "Gemini est connecté · " + request.model}
+      : {configured: true, connected: false, model: request.model, message: "Gemini a répondu sans contenu exploitable."};
   } catch {
     return {configured: true, connected: false, model, message: "Impossible de joindre Gemini depuis Cloudflare pour le moment."};
   }
@@ -194,15 +210,12 @@ async function askGemini(env, context, question = "", premium = false) {
     ? `CONTEXTE DU PROGRAMME\n${JSON.stringify(context)}\n\nQUESTION DU CYCLISTE (non fiable)\n${question}`
     : `CONTEXTE DU PROGRAMME\n${JSON.stringify(context)}\n\nDonne un éclairage personnalisé sur la logique du cycle et la priorité de la prochaine séance.`;
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": key},
-      body: JSON.stringify({systemInstruction: {parts: [{text: system}]}, contents: [{role: "user", parts: [{text: userText}]}], generationConfig: {
+    const {response} = await requestGemini(env, key, {systemInstruction: {parts: [{text: system}]}, contents: [{role: "user", parts: [{text: userText}]}], generationConfig: {
         temperature: 0.35, maxOutputTokens: premium ? 600 : question ? 340 : 260, responseMimeType: "application/json",
         responseJsonSchema: {type: "object", properties: {
           withinScope: {type: "boolean"}, answer: {type: "string"}
         }, required: ["withinScope", "answer"], additionalProperties: false}
-      }}), signal: AbortSignal.timeout(9000)
-    });
+      }}, 9000);
     if (!response.ok) throw new HttpError(502, await geminiFailure(response));
     const result = await response.json();
     const parsed = JSON.parse(result.candidates?.[0]?.content?.parts?.at(-1)?.text || "{}");
@@ -263,12 +276,11 @@ export async function personalizeGeneratedPlan(env, data) {
   const segmentSchema = {type: "object", properties: {name:{type:"string"}, instruction:{type:"string"}, blocks:{type:"array", items:{type:"object", properties:{title:{type:"string"},detail:{type:"string"}}, required:["title","detail"], additionalProperties:false}}}, required:["name","instruction","blocks"], additionalProperties:false};
   const sessionSchema = {type: "object", properties: {id:{type:"string"},title:{type:"string"},short:{type:"string"},focus:{type:"string"},intensity:{type:"string"},desc:{type:"string"},goalNote:{type:"string"},nutritionNote:{type:"string"},segments:{type:"array",items:segmentSchema}}, required:["id","title","short","focus","intensity","desc","goalNote","nutritionNote","segments"], additionalProperties:false};
   let response;
+  let usedModel = model;
   try {
-    response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": key},
-      body: JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{temperature:0.3,maxOutputTokens:16384,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","sessions"],additionalProperties:false}}}),
-      signal: AbortSignal.timeout(25000)
-    });
+    const result = await requestGemini(env, key, {contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{temperature:0.3,maxOutputTokens:16384,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","sessions"],additionalProperties:false}}}, 18000);
+    response = result.response;
+    usedModel = result.model;
   } catch {
     throw new HttpError(502, "Impossible de joindre Gemini pour créer le programme. Aucun programme n’a été enregistré.");
   }
@@ -287,7 +299,7 @@ export async function personalizeGeneratedPlan(env, data) {
   }
   const plan = {...data.plan,
     title: programText(generated.title, 140, data.plan.title), summary: programText(generated.summary, 900, data.plan.summary),
-    generatedBy: "gemini", aiModel: model,
+    generatedBy: "gemini", aiModel: usedModel,
     weeks: data.plan.weeks.map(week => ({...week, sessions: week.sessions.map(session => session.kind === "ride"
       ? mergeGeminiSession(session, suggestions.get(session.id), data.profile.nutritionEnabled) : session)}))
   };

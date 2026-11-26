@@ -81,6 +81,22 @@ test("Gemini status accepts the current AQ authorization-key format", async () =
   } finally { globalThis.fetch = previousFetch; }
 });
 
+test("Gemini automatically falls back when the configured model is unavailable", async () => {
+  const previousFetch = globalThis.fetch;
+  const requestedModels = [];
+  globalThis.fetch = async (url) => {
+    requestedModels.push(String(url));
+    if (String(url).includes("gemini-2.5-flash")) return new Response(JSON.stringify({error:{status:"NOT_FOUND"}}), {status:404,headers:{"Content-Type":"application/json"}});
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"});
+    assert.equal(status.connected, true);
+    assert.equal(status.model, "gemini-3.8-flash");
+    assert.equal(requestedModels.length, 2);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
 test("Gemini personalizes every planned ride from the sporting profile without changing its duration", async () => {
   const previousFetch = globalThis.fetch;
   let sentPrompt = "";

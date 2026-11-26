@@ -1371,6 +1371,25 @@ function geminiKey(env) {
 function keyLooksValid(key) {
   return /^(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,})$/.test(key);
 }
+function modelCandidates(env) {
+  return [...new Set([modelName(env), "gemini-3.8-flash", "gemini-3.5-flash-lite"].filter(Boolean))];
+}
+async function requestGemini(env, key, payload, timeout = 9e3) {
+  let lastResponse;
+  let lastModel = modelName(env);
+  for (const model of modelCandidates(env)) {
+    lastModel = model;
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeout)
+    });
+    lastResponse = response;
+    if (response.ok || ![404, 503].includes(response.status)) return { response, model };
+  }
+  return { response: lastResponse, model: lastModel };
+}
 async function geminiFailure(response) {
   let providerStatus = "";
   try {
@@ -1393,16 +1412,12 @@ async function geminiStatus(env) {
   const model = modelName(env);
   if (!model) return { configured: true, connected: false, model: "", message: "Le nom du mod\xE8le Gemini est invalide." };
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ parts: [{ text: "R\xE9ponds uniquement par OK." }] }], generationConfig: { temperature: 0, maxOutputTokens: 8 } }),
-      signal: AbortSignal.timeout(8e3)
-    });
-    if (!response.ok) return { configured: true, connected: false, model, message: await geminiFailure(response) };
-    const result = await response.json();
-    const answer = result.candidates?.[0]?.content?.parts?.some((part) => typeof part.text === "string");
-    return answer ? { configured: true, connected: true, model, message: "Gemini est connect\xE9 \xB7 " + model } : { configured: true, connected: false, model, message: "Gemini a r\xE9pondu sans contenu exploitable." };
+    const request = await requestGemini(env, key, { contents: [{ parts: [{ text: "R\xE9ponds uniquement par OK." }] }], generationConfig: { temperature: 0, maxOutputTokens: 8 } }, 8e3);
+    const { response } = request;
+    if (!response.ok) return { configured: true, connected: false, model: request.model, message: await geminiFailure(response) };
+    const payload = await response.json();
+    const answer = payload.candidates?.[0]?.content?.parts?.some((part) => typeof part.text === "string");
+    return answer ? { configured: true, connected: true, model: request.model, message: "Gemini est connect\xE9 \xB7 " + request.model } : { configured: true, connected: false, model: request.model, message: "Gemini a r\xE9pondu sans contenu exploitable." };
   } catch {
     return { configured: true, connected: false, model, message: "Impossible de joindre Gemini depuis Cloudflare pour le moment." };
   }
@@ -1422,20 +1437,15 @@ ${JSON.stringify(context)}
 
 Donne un \xE9clairage personnalis\xE9 sur la logique du cycle et la priorit\xE9 de la prochaine s\xE9ance.`;
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: userText }] }], generationConfig: {
-        temperature: 0.35,
-        maxOutputTokens: premium ? 600 : question ? 340 : 260,
-        responseMimeType: "application/json",
-        responseJsonSchema: { type: "object", properties: {
-          withinScope: { type: "boolean" },
-          answer: { type: "string" }
-        }, required: ["withinScope", "answer"], additionalProperties: false }
-      } }),
-      signal: AbortSignal.timeout(9e3)
-    });
+    const { response } = await requestGemini(env, key, { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: userText }] }], generationConfig: {
+      temperature: 0.35,
+      maxOutputTokens: premium ? 600 : question ? 340 : 260,
+      responseMimeType: "application/json",
+      responseJsonSchema: { type: "object", properties: {
+        withinScope: { type: "boolean" },
+        answer: { type: "string" }
+      }, required: ["withinScope", "answer"], additionalProperties: false }
+    } }, 9e3);
     if (!response.ok) throw new HttpError(502, await geminiFailure(response));
     const result = await response.json();
     const parsed = JSON.parse(result.candidates?.[0]?.content?.parts?.at(-1)?.text || "{}");
@@ -1513,13 +1523,11 @@ ${JSON.stringify({ title: data.plan.title, summary: data.plan.summary, target: d
   const segmentSchema = { type: "object", properties: { name: { type: "string" }, instruction: { type: "string" }, blocks: { type: "array", items: { type: "object", properties: { title: { type: "string" }, detail: { type: "string" } }, required: ["title", "detail"], additionalProperties: false } } }, required: ["name", "instruction", "blocks"], additionalProperties: false };
   const sessionSchema = { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, short: { type: "string" }, focus: { type: "string" }, intensity: { type: "string" }, desc: { type: "string" }, goalNote: { type: "string" }, nutritionNote: { type: "string" }, segments: { type: "array", items: segmentSchema } }, required: ["id", "title", "short", "focus", "intensity", "desc", "goalNote", "nutritionNote", "segments"], additionalProperties: false };
   let response;
+  let usedModel = model;
   try {
-    response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 16384, responseMimeType: "application/json", responseJsonSchema: { type: "object", properties: { title: { type: "string" }, summary: { type: "string" }, sessions: { type: "array", items: sessionSchema } }, required: ["title", "summary", "sessions"], additionalProperties: false } } }),
-      signal: AbortSignal.timeout(25e3)
-    });
+    const result = await requestGemini(env, key, { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 16384, responseMimeType: "application/json", responseJsonSchema: { type: "object", properties: { title: { type: "string" }, summary: { type: "string" }, sessions: { type: "array", items: sessionSchema } }, required: ["title", "summary", "sessions"], additionalProperties: false } } }, 18e3);
+    response = result.response;
+    usedModel = result.model;
   } catch {
     throw new HttpError(502, "Impossible de joindre Gemini pour cr\xE9er le programme. Aucun programme n\u2019a \xE9t\xE9 enregistr\xE9.");
   }
@@ -1541,7 +1549,7 @@ ${JSON.stringify({ title: data.plan.title, summary: data.plan.summary, target: d
     title: programText(generated.title, 140, data.plan.title),
     summary: programText(generated.summary, 900, data.plan.summary),
     generatedBy: "gemini",
-    aiModel: model,
+    aiModel: usedModel,
     weeks: data.plan.weeks.map((week) => ({ ...week, sessions: week.sessions.map((session) => session.kind === "ride" ? mergeGeminiSession(session, suggestions.get(session.id), data.profile.nutritionEnabled) : session) }))
   };
   return { ...data, plan };
