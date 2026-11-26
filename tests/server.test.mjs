@@ -3,7 +3,7 @@ import test from "node:test";
 import {createHmac} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createHandler} from "../server/index.js";
-import {personalizeGeneratedPlan} from "../server/integrations.js";
+import {geminiStatus, personalizeGeneratedPlan} from "../server/integrations.js";
 import {localDatabase} from "../scripts/local-db.mjs";
 
 const origin = "http://127.0.0.1:4173";
@@ -64,7 +64,21 @@ test("Gemini status identifies a secret pasted with the wrong format before maki
   assert.equal(response.status, 200);
   const status = await response.json();
   assert.equal(status.connected, false);
-  assert.match(status.message, /commençant par AIza/);
+  assert.match(status.message, /commençant par AQ\. ou AIza/);
+});
+
+test("Gemini status accepts the current AQ authorization-key format", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    assert.equal(options.headers["x-goog-api-key"], "AQ.Ab" + "c".repeat(45));
+    assert.equal(options.headers.Authorization, undefined);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-3.8-flash"});
+    assert.equal(status.connected, true);
+    assert.equal(status.model, "gemini-3.8-flash");
+  } finally { globalThis.fetch = previousFetch; }
 });
 
 test("Gemini personalizes every planned ride from the sporting profile without changing its duration", async () => {
@@ -78,7 +92,7 @@ test("Gemini personalizes every planned ride from the sporting profile without c
   };
   try {
     const data = {profile:{name:"Camille",discipline:"gravel",equipment:["cadence"],terrainPreference:"hilly",referenceDistance:65,nutritionEnabled:false},plan:{title:"Base",summary:"Base",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"warmup",name:"Base",minutes:45,instruction:"Base",blocks:[]}]}]}]}};
-    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AIza" + "a".repeat(35),GEMINI_MODEL:"gemini-2.5-flash"}, data);
+    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-3.8-flash"}, data);
     assert.equal(result.plan.generatedBy, "gemini");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
     assert.equal(result.plan.weeks[0].sessions[0].title, "Endurance vallonnée");

@@ -1362,14 +1362,14 @@ async function updateFromStripe(env, body, signature) {
   return { handled: true };
 }
 function modelName(env) {
-  const model = text(env.GEMINI_MODEL || "gemini-2.5-flash", 70);
+  const model = text(env.GEMINI_MODEL || "gemini-3.8-flash", 70);
   return /^[a-z0-9.-]+$/.test(model) ? model : "";
 }
 function geminiKey(env) {
   return typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
 }
 function keyLooksValid(key) {
-  return /^AIza[0-9A-Za-z_-]{30,}$/.test(key);
+  return /^(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,})$/.test(key);
 }
 async function geminiFailure(response) {
   let providerStatus = "";
@@ -1377,19 +1377,19 @@ async function geminiFailure(response) {
     providerStatus = String((await response.clone().json())?.error?.status || "");
   } catch {
   }
-  if (providerStatus === "API_KEY_INVALID") return "La cl\xE9 Gemini n\u2019est pas reconnue par Google. Dans le secret Cloudflare, colle uniquement la valeur qui commence par AIza, sans nom de variable ni guillemets.";
+  if (providerStatus === "API_KEY_INVALID") return "La cl\xE9 Gemini n\u2019est pas reconnue par Google. Dans le secret Cloudflare, colle uniquement la cl\xE9 compl\xE8te commen\xE7ant par AQ. ou AIza, sans nom de variable ni guillemets.";
   if (providerStatus === "PERMISSION_DENIED" || response.status === 403) return "La cl\xE9 Gemini est refus\xE9e. V\xE9rifie que la Generative Language API est autoris\xE9e et retire toute restriction par r\xE9f\xE9rent HTTP : Cadencio appelle Gemini depuis le serveur Cloudflare.";
   if (providerStatus === "RESOURCE_EXHAUSTED" || response.status === 429) return "Le quota Gemini est atteint. V\xE9rifie les limites du projet dans Google AI Studio.";
   if (providerStatus === "NOT_FOUND" || response.status === 404) return "Le mod\xE8le Gemini configur\xE9 n\u2019est pas disponible pour cette cl\xE9.";
   if (providerStatus === "INVALID_ARGUMENT" || response.status === 400) return "Gemini a refus\xE9 la requ\xEAte. V\xE9rifie le mod\xE8le configur\xE9 et la valeur du secret.";
-  if (response.status === 401) return "La cl\xE9 Gemini n\u2019est pas reconnue. V\xE9rifie sa valeur dans Google AI Studio.";
+  if (response.status === 401) return "La cl\xE9 Gemini n\u2019est pas reconnue. Recopie la cl\xE9 compl\xE8te depuis Google AI Studio, sans espace ni guillemets, et v\xE9rifie qu\u2019aucun en-t\xEAte Authorization n\u2019est ajout\xE9.";
   if (response.status >= 500) return "Le service Gemini est momentan\xE9ment indisponible.";
   return "Gemini n\u2019a pas accept\xE9 la demande (erreur " + response.status + ").";
 }
 async function geminiStatus(env) {
   const key = geminiKey(env);
   if (!key) return { configured: false, connected: false, model: modelName(env), message: "Cl\xE9 GEMINI_API_KEY absente de cet environnement Cloudflare." };
-  if (!keyLooksValid(key)) return { configured: true, connected: false, model: modelName(env), message: "Le secret GEMINI_API_KEY n\u2019a pas le format d\u2019une cl\xE9 Google. Colle uniquement la valeur commen\xE7ant par AIza, sans GEMINI_API_KEY=, sans espace et sans guillemets." };
+  if (!keyLooksValid(key)) return { configured: true, connected: false, model: modelName(env), message: "Le secret GEMINI_API_KEY n\u2019a pas le format d\u2019une cl\xE9 Google. Colle uniquement la cl\xE9 compl\xE8te commen\xE7ant par AQ. ou AIza, sans GEMINI_API_KEY=, sans espace et sans guillemets." };
   const model = modelName(env);
   if (!model) return { configured: true, connected: false, model: "", message: "Le nom du mod\xE8le Gemini est invalide." };
   try {
@@ -1487,7 +1487,7 @@ async function personalizeGeneratedPlan(env, data) {
     if (env.LOCAL_PREVIEW) return data;
     throw new HttpError(503, "Gemini n\u2019est pas configur\xE9 : ajoute une cl\xE9 GEMINI_API_KEY valide avant de cr\xE9er un programme.");
   }
-  if (!keyLooksValid(key)) throw new HttpError(503, "Le secret GEMINI_API_KEY est mal saisi. Colle uniquement la valeur commen\xE7ant par AIza, sans nom de variable ni guillemets.");
+  if (!keyLooksValid(key)) throw new HttpError(503, "Le secret GEMINI_API_KEY est mal saisi. Colle uniquement la cl\xE9 compl\xE8te commen\xE7ant par AQ. ou AIza, sans nom de variable ni guillemets.");
   const model = modelName(env);
   if (!model) throw new HttpError(503, "Le mod\xE8le Gemini configur\xE9 est invalide.");
   const { name: _name, onboardingComplete: _onboarding, physiologyConsentAt: _consentAt, ...sportProfile } = data.profile;
@@ -1549,7 +1549,7 @@ ${JSON.stringify({ title: data.plan.title, summary: data.plan.summary, target: d
 async function coach(env, user, context, question = "", premium = false) {
   const key = geminiKey(env);
   if (!key) throw new HttpError(503, "Gemini n\u2019est pas configur\xE9.");
-  if (!keyLooksValid(key)) throw new HttpError(503, "Le secret GEMINI_API_KEY est mal saisi. Colle uniquement la valeur commen\xE7ant par AIza, sans nom de variable ni guillemets.");
+  if (!keyLooksValid(key)) throw new HttpError(503, "Le secret GEMINI_API_KEY est mal saisi. Colle uniquement la cl\xE9 compl\xE8te commen\xE7ant par AQ. ou AIza, sans nom de variable ni guillemets.");
   const cleanQuestion = text(question, 500);
   if (question && !cleanQuestion) throw new HttpError(422, "\xC9cris une question sur ton programme.");
   await rateLimit(env.DB, (cleanQuestion ? "coach-chat:" : "coach:") + user.id, 3600, cleanQuestion ? premium ? 20 : 8 : premium ? 12 : 4);
