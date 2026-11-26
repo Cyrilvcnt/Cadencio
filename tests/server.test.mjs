@@ -57,6 +57,16 @@ test("Gemini status explains a missing environment key without hiding the cause"
   assert.match(status.message, /GEMINI_API_KEY absente/);
 });
 
+test("Gemini status identifies a secret pasted with the wrong format before making a provider call", async () => {
+  const app = harness({GEMINI_API_KEY:"GEMINI_API_KEY = une-cle"});
+  const user = await login(app, "gemini-format@example.test");
+  const response = await app.request("/api/coach/status", {cookie:user.cookie,includeOrigin:false});
+  assert.equal(response.status, 200);
+  const status = await response.json();
+  assert.equal(status.connected, false);
+  assert.match(status.message, /commençant par AIza/);
+});
+
 test("Gemini personalizes every planned ride from the sporting profile without changing its duration", async () => {
   const previousFetch = globalThis.fetch;
   let sentPrompt = "";
@@ -68,7 +78,7 @@ test("Gemini personalizes every planned ride from the sporting profile without c
   };
   try {
     const data = {profile:{name:"Camille",discipline:"gravel",equipment:["cadence"],terrainPreference:"hilly",referenceDistance:65,nutritionEnabled:false},plan:{title:"Base",summary:"Base",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"warmup",name:"Base",minutes:45,instruction:"Base",blocks:[]}]}]}]}};
-    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"test",GEMINI_MODEL:"gemini-2.5-flash"}, data);
+    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AIza" + "a".repeat(35),GEMINI_MODEL:"gemini-2.5-flash"}, data);
     assert.equal(result.plan.generatedBy, "gemini");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
     assert.equal(result.plan.weeks[0].sessions[0].title, "Endurance vallonnée");
