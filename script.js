@@ -280,7 +280,8 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     // L'offre gratuite comprend un premier programme. Toute nouvelle génération
     // après ce premier cycle nécessite Premium. Un ancien programme structuré
     // peut toutefois être remplacé une fois par sa version Gemini.
-    return !state.freePlanUsed || Boolean(state.premium) || Boolean(coachAvailable && state.plan && state.plan.generatedBy !== "gemini");
+    return !state.freePlanUsed || Boolean(state.premium) || Boolean(coachAvailable && state.plan
+      && (state.plan.generatedBy !== "gemini" || Number(state.plan.engineVersion || 1) < 2));
   }
 
   function showProgramCreationPaywall() {
@@ -301,7 +302,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       button.setAttribute("aria-disabled", String(!allowed));
       button.classList.toggle("is-locked", !allowed);
       button.title = allowed
-        ? state.plan?.generatedBy !== "gemini" && state.freePlanUsed ? "Remplacer l’ancien programme par une version Gemini" : "Créer ton premier programme"
+        ? state.freePlanUsed ? "Remplacer l’ancien programme par la nouvelle version Cadencio" : "Créer ton premier programme"
         : "Une nouvelle création nécessite Premium";
     });
     const submitButton = document.querySelector('#builder-form button[type="submit"]');

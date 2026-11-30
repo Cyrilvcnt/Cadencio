@@ -281,6 +281,7 @@ function buildBasePlan(profile, capacity) {
     title: getObjectiveTitle(profile),
     summary,
     weeks,
+    engineVersion: 2,
     generatedBy: "structured"
   };
 }

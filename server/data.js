@@ -177,7 +177,9 @@ function recoverPlan(raw, now) {
   return {
     ...settings, ...(isAdaptive && object(raw.settings) ? {settings:profileData(raw.settings)} : {}), archivedAt:timestamp(raw.archivedAt) || undefined, id, planId: id, createdAt: timestamp(raw.createdAt) || now.toISOString(), title: text(raw.title, 140) || "Programme sauvegardé",
     summary: text(raw.summary, 900), goalDate, goalDayCompleted: raw.goalDayCompleted === true,
-    generatedBy: isAdaptive ? (raw.generatedBy === "gemini" ? "gemini" : "structured") : "legacy", aiModel: text(raw.aiModel, 70) || undefined,
+    generatedBy: isAdaptive ? (raw.generatedBy === "gemini" ? "gemini" : "structured") : "legacy",
+    engineVersion: isAdaptive ? number(raw.engineVersion, 1, 100, 1) : undefined,
+    aiModel: text(raw.aiModel, 70) || undefined,
     aiPersonalization, weeks: normalized,
     missed: validSessionIds({weeks: normalized}, raw.missed), moved: validSessionIds({weeks: normalized}, raw.moved),
     schedule: cleanedSchedule({weeks: normalized}, raw.schedule)
@@ -264,7 +266,8 @@ export function updateAccount(row, submitted, premium, restore = false, now = ne
 
 export function generateAccountPlan(row, submittedProfile, premium, now = new Date(), allowStructuredUpgrade = false) {
   const data = decodeAccount(row, premium, now);
-  const aiUpgrade = allowStructuredUpgrade && data.plan && data.plan.generatedBy !== "gemini";
+  const aiUpgrade = allowStructuredUpgrade && data.plan
+    && (data.plan.generatedBy !== "gemini" || Number(data.plan.engineVersion || 1) < 2);
   if (data.freePlanUsed && !premium && !aiUpgrade) throw new HttpError(403, "Une nouvelle création est réservée à Premium.");
   if (!data.profile.onboardingComplete) throw new HttpError(403, "Termine ton profil avant de créer un programme.");
   data.profile = profileData({...data.profile, ...submittedProfile, name: data.profile.name, onboardingComplete: true}, data.profile, now, false);
