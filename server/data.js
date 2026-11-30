@@ -165,10 +165,20 @@ function recoverPlan(raw, now) {
     referenceMinutes: number(raw.referenceMinutes, 15, 360), referenceDistance: number(raw.referenceDistance, 1, 500), referenceSpeed: number(raw.referenceSpeed, 5, 60),
     target: raw.target && goalDate ? {type, value: targetValue(raw.target.value, type), slots: number(raw.target.slots, 1, 4, 3)} : null
   } : {};
+  const aiPersonalization = object(raw.aiPersonalization) ? {
+    status: choice(raw.aiPersonalization.status, ["ready", "deferred", "not_configured"], "deferred"),
+    message: text(raw.aiPersonalization.message, 500) || undefined,
+    model: text(raw.aiPersonalization.model, 70) || undefined,
+    personalizedSessions: number(raw.aiPersonalization.personalizedSessions, 0, 500) ?? undefined,
+    totalSessions: number(raw.aiPersonalization.totalSessions, 0, 500) ?? undefined,
+    feasibility: choice(raw.aiPersonalization.feasibility, ["reachable", "uncertain", "adjust"], "uncertain"),
+    feasibilityNote: text(raw.aiPersonalization.feasibilityNote, 500) || undefined
+  } : undefined;
   return {
     ...settings, ...(isAdaptive && object(raw.settings) ? {settings:profileData(raw.settings)} : {}), archivedAt:timestamp(raw.archivedAt) || undefined, id, planId: id, createdAt: timestamp(raw.createdAt) || now.toISOString(), title: text(raw.title, 140) || "Programme sauvegardé",
     summary: text(raw.summary, 900), goalDate, goalDayCompleted: raw.goalDayCompleted === true,
-    generatedBy: isAdaptive ? (raw.generatedBy === "gemini" ? "gemini" : "structured") : "legacy", aiModel: text(raw.aiModel, 70) || undefined, weeks: normalized,
+    generatedBy: isAdaptive ? (raw.generatedBy === "gemini" ? "gemini" : "structured") : "legacy", aiModel: text(raw.aiModel, 70) || undefined,
+    aiPersonalization, weeks: normalized,
     missed: validSessionIds({weeks: normalized}, raw.missed), moved: validSessionIds({weeks: normalized}, raw.moved),
     schedule: cleanedSchedule({weeks: normalized}, raw.schedule)
   };

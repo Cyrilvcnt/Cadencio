@@ -80,9 +80,9 @@ test("Gemini status accepts the current AQ authorization-key format", async () =
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-3.8-flash"});
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"});
     assert.equal(status.connected, true);
-    assert.equal(status.model, "gemini-3.8-flash");
+    assert.equal(status.model, "gemini-2.5-flash");
   } finally { globalThis.fetch = previousFetch; }
 });
 
@@ -91,13 +91,13 @@ test("Gemini automatically falls back when the configured model is unavailable",
   const requestedModels = [];
   globalThis.fetch = async (url) => {
     requestedModels.push(String(url));
-    if (String(url).includes("gemini-2.5-flash")) return new Response(JSON.stringify({error:{status:"NOT_FOUND"}}), {status:404,headers:{"Content-Type":"application/json"}});
+    if (String(url).includes("gemini-obsolete")) return new Response(JSON.stringify({error:{status:"NOT_FOUND"}}), {status:404,headers:{"Content-Type":"application/json"}});
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"});
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-obsolete"});
     assert.equal(status.connected, true);
-    assert.equal(status.model, "gemini-3.8-flash");
+    assert.equal(status.model, "gemini-2.5-flash");
     assert.equal(requestedModels.length, 2);
   } finally { globalThis.fetch = previousFetch; }
 });
@@ -110,20 +110,40 @@ test("Gemini personalizes every planned ride from the sporting profile without c
     const request = JSON.parse(options.body);
     sentPrompt = request.contents[0].parts[0].text;
     sentConfig = request.generationConfig;
-    const generated = {title:"Cap personnalisé",summary:"Un cycle adapté au profil.",sessions:[{id:"session-1",title:"Endurance vallonnée",short:"Rouler avec souplesse",focus:"Endurance",intensity:"Effort 3/10",desc:"Respiration facile.",goalNote:"Ralentis si le souffle devient inhabituel.",nutritionNote:"",segments:[{name:"Mise en route",instruction:"Pédale souplement à 2/10.",blocks:[]}]}]};
+    const generated = {title:"Cap personnalisé",summary:"Un cycle adapté au profil.",feasibility:"reachable",feasibilityNote:"Le volume disponible permet une progression prudente.",sessions:[{id:"session-1",title:"Endurance vallonnée",focus:"Rouler avec souplesse",effort:3,breathing:"libre",cue:"Pédale souplement dans les montées.",nutrition:""}]};
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(generated)}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const data = {profile:{name:"Camille",discipline:"gravel",equipment:["cadence"],terrainPreference:"hilly",referenceDistance:65,nutritionEnabled:false},plan:{title:"Base",summary:"Base",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"warmup",name:"Base",minutes:45,instruction:"Base",blocks:[]}]},{id:"session-2",kind:"ride",day:"Samedi",duration:60,title:"Sortie de base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"main",name:"Endurance",minutes:60,instruction:"Reste facile.",blocks:[]}]}]}]}};
-    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-3.8-flash"}, data);
+    const data = {profile:{name:"Camille",discipline:"gravel",level:"regulier",frequency:3,duration:90,ridingPlace:"outside",availability:"weekend",equipment:["cadence","power"],terrainPreference:"hilly",intensityPreference:"progressive",nutritionEnabled:true,sessionPreference:"endurance",weeklyVolume:240,referenceMinutes:150,referenceDistance:65,referenceSpeed:24,goalMode:"target",generalGoal:"endurance",targetType:"distance",targetDescription:"Une sortie de montagne",targetValue:100,timelineMode:"weeks",planWeeks:8,deadlineDate:""},plan:{title:"Base",summary:"Base",target:{type:"distance",value:100},goalDate:"2026-02-22",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"Base",segments:[{role:"main",name:"Base",minutes:45,instruction:"Base",blocks:[]}]},{id:"session-2",kind:"ride",day:"Samedi",duration:60,title:"Sortie de base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"main",name:"Endurance",minutes:60,instruction:"Reste facile.",blocks:[]}]}]}]}};
+    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, data);
     assert.equal(result.plan.generatedBy, "gemini");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
     assert.equal(result.plan.weeks[0].sessions[0].title, "Endurance vallonnée");
     assert.equal(result.plan.weeks[0].sessions[1].title, "Sortie de base");
-    assert.match(sentPrompt, /"referenceDistance":65/);
+    assert.match(result.plan.weeks[0].sessions[0].segments[0].instruction, /effort 3\/10/);
+    assert.match(result.plan.weeks[0].sessions[0].nutritionNote, /Base/);
+    assert.equal(result.plan.aiPersonalization.personalizedSessions, 1);
+    assert.match(sentPrompt, /"longestDistanceKm":65/);
+    assert.match(sentPrompt, /"availableMinutesPerSession":90/);
+    assert.match(sentPrompt, /"sensors":\["cadence","power"\]/);
+    assert.match(sentPrompt, /"value":100/);
     assert.doesNotMatch(sentPrompt, /Camille/);
-    assert.equal(sentConfig.thinkingConfig.thinkingLevel, "MINIMAL");
-    assert.equal(sentConfig.maxOutputTokens, 12288);
+    assert.equal(sentConfig.thinkingConfig.thinkingBudget, 0);
+    assert.equal(sentConfig.maxOutputTokens, 6144);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("a Gemini outage never prevents Cadencio from returning the safe structured plan", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({error:{status:"UNAVAILABLE"}}), {status:503,headers:{"Content-Type":"application/json"}});
+  try {
+    const base = {profile:{nutritionEnabled:false},plan:{title:"Programme Cadencio",summary:"Progression locale",weeks:[{weekNumber:1,sessions:[{id:"safe-1",kind:"ride",duration:45,title:"Endurance facile",focus:"Base",segments:[{role:"main",instruction:"Reste facile."}]}]}]}};
+    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, base);
+    assert.equal(result.plan.generatedBy, "structured");
+    assert.equal(result.plan.title, "Programme Cadencio");
+    assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
+    assert.equal(result.plan.aiPersonalization.status, "deferred");
+    assert.match(result.plan.aiPersonalization.message, /indisponible/);
   } finally { globalThis.fetch = previousFetch; }
 });
 

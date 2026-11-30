@@ -1284,7 +1284,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     const overlay = document.getElementById("loading-overlay");
     overlay.classList.toggle("show", active);
     overlay.setAttribute("aria-busy", String(active));
-    document.getElementById("loading-message").textContent = "Gemini personnalise tes séances à partir de ton profil et de ton objectif…";
+    document.getElementById("loading-message").textContent = "Cadencio construit un programme progressif, puis Gemini affine les consignes…";
   }
 
   async function generateProgram(profile, destination="programme") {
@@ -1297,7 +1297,9 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       selectedProgramWeek = 1;
       renderAll();
       navigate(destination);
-      toast("Ton programme est prêt.");
+      toast(state.plan?.generatedBy === "gemini"
+        ? "Ton programme personnalisé avec Gemini est prêt."
+        : "Ton programme est prêt. Gemini n’a pas répondu à temps, mais Cadencio a conservé une version adaptée et sûre.");
     } catch (error) { toast(error.message); }
     finally {
       savingPlan = false;
