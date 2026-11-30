@@ -1300,7 +1300,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       navigate(destination);
       toast(state.plan?.generatedBy === "gemini"
         ? "Ton programme personnalisé avec Gemini est prêt."
-        : "Ton programme est prêt. Gemini n’a pas répondu à temps, mais Cadencio a conservé une version adaptée et sûre.");
+        : `Ton programme est prêt. ${state.plan?.aiPersonalization?.message || "Gemini sera retenté lors d’un prochain cycle."}`);
     } catch (error) { toast(error.message); }
     finally {
       savingPlan = false;

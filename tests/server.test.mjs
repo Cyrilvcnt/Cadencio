@@ -3,7 +3,7 @@ import test from "node:test";
 import {createHmac} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createHandler} from "../server/index.js";
-import {geminiStatus, personalizeGeneratedPlan} from "../server/integrations.js";
+import {coach, geminiStatus, personalizeGeneratedPlan} from "../server/integrations.js";
 import {localDatabase} from "../scripts/local-db.mjs";
 
 const origin = "http://127.0.0.1:4173";
@@ -97,8 +97,27 @@ test("Gemini automatically falls back when the configured model is unavailable",
   try {
     const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-obsolete"});
     assert.equal(status.connected, true);
-    assert.equal(status.model, "gemini-2.5-flash");
+    assert.equal(status.model, "gemini-3.8-flash");
     assert.equal(requestedModels.length, 2);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("Gemini retries the chat in compatibility mode when the strict JSON schema is refused", async () => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (requests.length === 1) return new Response(JSON.stringify({error:{status:"INVALID_ARGUMENT"}}), {status:400,headers:{"Content-Type":"application/json"}});
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'```json\n{"withinScope":true,"answer":"Cette séance reste facile pour consolider ton endurance."}\n```'}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const result = await coach({DB:localDatabase(),GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, {id:"chat-user"}, {plan:{title:"Endurance"}}, "Pourquoi cette séance est-elle facile ?", false);
+    assert.equal(result.advice, "Cette séance reste facile pour consolider ton endurance.");
+    assert.equal(requests.length, 2);
+    assert.ok(requests[0].generationConfig.responseJsonSchema);
+    assert.equal(requests[1].generationConfig.responseJsonSchema, undefined);
+    assert.equal(requests[1].generationConfig.thinkingConfig, undefined);
   } finally { globalThis.fetch = previousFetch; }
 });
 
