@@ -520,6 +520,14 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     return items.reduce((total, item) => total + (Number(item.duration) || 0), 0);
   }
 
+  function formatHours(minutes) {
+    const value = Number(minutes) || 0;
+    if (value >= 210) return "3 h et plus";
+    const hours = Math.floor(value / 60);
+    const rest = value % 60;
+    return `${hours} h${rest ? ` ${String(rest).padStart(2, "0")}` : ""}`;
+  }
+
   function distanceFrom(items) {
     return items.reduce((total, item) => total + (Number(item.distance) || 0), 0);
   }
@@ -1089,8 +1097,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     document.getElementById("profile-duration-select").value = String(profile.duration);
     document.getElementById("profile-availability").value = profile.availability || "flex";
     document.getElementById("profile-frequency-summary").textContent = profile.frequency;
-    document.getElementById("profile-duration-summary").textContent =
-      profile.duration >= 210 ? "Plus de 3 h" : `${profile.duration} min`;
+    document.getElementById("profile-duration-summary").textContent = formatHours(profile.duration);
     const profileLabels = {
       terrain: {mixed:"Mixte",flat:"Plat",rolling:"Vallonné",hilly:"Montagneux"},
       intensity: {progressive:"Très progressif",balanced:"Équilibré",dynamic:"Plus dynamique"},
@@ -1727,7 +1734,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
 
     if (state.plan) {
       const old=state.plan;
-      showModal("Remplacer le programme actif ?", "Le cycle « "+old.title+" » sera archivé avec ses séances. Le nouveau prévoit "+Math.min(4,profile.frequency)+" sortie(s) par semaine, jusqu’à "+profile.duration+" min, pour "+getObjectiveTitle(profile)+".","Archiver et créer",()=>generateProgram(profile));
+      showModal("Remplacer le programme actif ?", "Le cycle « "+old.title+" » sera archivé avec ses séances. Le nouveau prévoit "+Math.min(4,profile.frequency)+" sortie(s) par semaine, jusqu’à "+formatHours(profile.duration)+", pour "+getObjectiveTitle(profile)+".","Archiver et créer",()=>generateProgram(profile));
     } else await generateProgram(profile);
   });
 

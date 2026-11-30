@@ -48,7 +48,7 @@
       <form id="onboarding-form" class="auth-form-grid">
        <section data-wizard-step="1">
         <div class="field"><label for="onboarding-name">Ton prénom ou pseudo</label><input id="onboarding-name" maxlength="24" autocomplete="given-name" placeholder="Camille" required></div>
-        <div class="field"><label for="onboarding-level">Ton expérience</label><select id="onboarding-level"><option value="debutant">Je débute</option><option value="occasionnel" selected>Je pédale de temps en temps</option><option value="regulier">Je roule régulièrement</option><option value="tres_regulier">Je roule très régulièrement</option></select></div><div class="field"><label for="onboarding-discipline">Ta pratique</label><select id="onboarding-discipline"><option value="route">Route</option><option value="gravel">Gravel</option><option value="vtt">VTT</option><option value="urbain">Vélo urbain</option><option value="loisir">Loisir</option></select></div><div class="field"><label for="onboarding-place">Où aimes-tu rouler ?</label><select id="onboarding-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>
+        <div class="field"><label for="onboarding-level">Ton expérience</label><select id="onboarding-level"><option value="debutant">Je débute</option><option value="occasionnel" selected>Je pédale de temps en temps</option><option value="regulier">Je roule régulièrement</option><option value="tres_regulier">Je roule très régulièrement</option></select></div><div class="field"><label for="onboarding-discipline">Ta pratique</label><select id="onboarding-discipline"><option value="route">Route</option><option value="gravel">Gravel</option><option value="vtt">VTT</option></select></div><div class="field"><label for="onboarding-place">Où aimes-tu rouler ?</label><select id="onboarding-place"><option value="both">Les deux</option><option value="outside">En extérieur</option><option value="indoor">Sur home trainer</option></select></div>
        </section>
        <section data-wizard-step="2" hidden>
         <div class="field"><label for="onboarding-goal">Ton objectif</label><select id="onboarding-goal"><option value="endurance">Développer mon endurance</option><option value="general">Progresser à vélo</option><option value="maintien">Me maintenir en forme</option><option value="regularite">Rouler plus régulièrement</option><option value="technique">Améliorer mon pédalage</option><option value="longues-sorties">Allonger mes sorties</option><option value="target">Préparer un événement ou un défi précis</option></select></div>
@@ -59,7 +59,7 @@
         </div>
        </section>
        <section data-wizard-step="3" hidden>
-        <div class="field"><label for="onboarding-frequency">Sorties souhaitées par semaine</label><select id="onboarding-frequency"><option value="1" >1</option><option value="2" >2</option><option value="3" selected>3</option><option value="4" >4</option></select></div><div class="field"><label for="onboarding-duration">Temps disponible par sortie</label><select id="onboarding-duration"><option value="30" >30 min</option><option value="45" >45 min</option><option value="60" selected>60 min</option><option value="75" >75 min</option><option value="90" >90 min</option><option value="120" >120 min</option><option value="150" >150 min</option><option value="180" >180 min</option></select></div><div class="field"><label for="onboarding-availability">Quand peux-tu rouler ?</label><select id="onboarding-availability"><option value="flex">Je choisis librement mes jours</option><option value="week">Plutôt en semaine</option><option value="weekend">Plutôt le week-end</option></select></div>
+        <div class="field"><label for="onboarding-frequency">Sorties souhaitées par semaine</label><select id="onboarding-frequency"><option value="1" >1</option><option value="2" >2</option><option value="3" selected>3</option><option value="4" >4</option></select></div><div class="field"><label for="onboarding-duration">Temps disponible par sortie</label><select id="onboarding-duration"><option value="30">0 h 30</option><option value="45">0 h 45</option><option value="60" selected>1 h</option><option value="75">1 h 15</option><option value="90">1 h 30</option><option value="120">2 h</option><option value="150">2 h 30</option><option value="180">3 h</option><option value="210">3 h et plus</option></select></div><div class="field"><label for="onboarding-availability">Quand peux-tu rouler ?</label><select id="onboarding-availability"><option value="flex">Je choisis librement mes jours</option><option value="week">Plutôt en semaine</option><option value="weekend">Plutôt le week-end</option></select></div>
         <details><summary>Mes repères sportifs (facultatif)</summary>
          <div class="field"><label for="onboarding-reference">Durée de ma plus longue sortie récente (min)</label><input id="onboarding-reference" type="number" min="15" max="360"></div>
          <div class="field"><label for="onboarding-reference-distance">Distance de ma plus longue sortie récente (km)</label><input id="onboarding-reference-distance" type="number" min="1" max="500" step="0.1"></div>
@@ -648,13 +648,13 @@
             </label>
             <select id="duration">
              <option value="30">
-              Environ 30 minutes
+              Environ 0 h 30
              </option>
              <option value="45">
-              Environ 45 minutes
+              Environ 0 h 45
              </option>
              <option selected="" value="60">
-              Environ 1 heure
+              Environ 1 h
              </option>
              <option value="75">
               Environ 1 h 15
@@ -663,16 +663,16 @@
               Environ 1 h 30
              </option>
              <option value="120">
-              Environ 2 heures
+              Environ 2 h
              </option>
              <option value="150">
               Environ 2 h 30
              </option>
              <option value="180">
-              Environ 3 heures
+              Environ 3 h
              </option>
              <option value="210">
-              Plus de 3 heures
+              3 h et plus
              </option>
             </select>
             <small>
@@ -935,7 +935,7 @@
          </div>
          <div class="field">
           <label for="profile-discipline">Ma pratique</label>
-          <select id="profile-discipline"><option value="route">Route</option><option value="vtt">VTT</option><option value="gravel">Gravel</option><option value="urbain">Vélo urbain</option><option value="loisir">Loisir / polyvalent</option></select>
+          <select id="profile-discipline"><option value="route">Route</option><option value="vtt">VTT</option><option value="gravel">Gravel</option></select>
          </div>
          <div class="field">
           <label for="profile-level">
@@ -962,7 +962,7 @@
          </div>
          <div class="field">
           <label for="profile-duration-select">Durée habituelle</label>
-          <select id="profile-duration-select"><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option><option value="90">1 h 30</option><option value="120">2 h</option><option value="150">2 h 30</option><option value="180">3 h</option><option value="210">Plus de 3 h</option></select>
+          <select id="profile-duration-select"><option value="30">0 h 30</option><option value="45">0 h 45</option><option value="60">1 h</option><option value="75">1 h 15</option><option value="90">1 h 30</option><option value="120">2 h</option><option value="150">2 h 30</option><option value="180">3 h</option><option value="210">3 h et plus</option></select>
          </div>
          <div class="field">
           <label for="profile-availability">Mes disponibilités</label>
@@ -1256,7 +1256,7 @@
     </div>
    </div>
   </div>
-  <script type="module" src="/script.js?v=19"></script>
+  <script type="module" src="/script.js?v=20"></script>
 
  </body>
 </html>

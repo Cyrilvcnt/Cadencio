@@ -11,7 +11,8 @@ export class HttpError extends Error {
 export const text = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
 const choice = (value, choices, fallback) => choices.includes(value) ? value : fallback;
 const object = value => value && typeof value === "object" && !Array.isArray(value);
-const allowedDisciplines = ["route", "gravel", "vtt", "urbain", "loisir"];
+const profileDisciplines = ["route", "gravel", "vtt"];
+const activityDisciplines = [...profileDisciplines, "urbain", "loisir"];
 const allowedEquipment = ["cadence", "heart-rate", "power", "home-trainer"];
 const objectives = ["general", "maintien", "endurance", "regularite", "technique", "longues-sorties"];
 const targetTypes = ["distance", "duration", "event", "regularity", "other"];
@@ -56,7 +57,7 @@ function profileData(input, previous = {}, now = new Date(), allowConsentChange 
   const name = text(p.name, 24);
   const consent = allowConsentChange ? p.allowPhysiology === true : previous.allowPhysiology === true;
   return {
-    name, onboardingComplete: Boolean(name && p.onboardingComplete === true), discipline: choice(p.discipline, allowedDisciplines, "route"),
+    name, onboardingComplete: Boolean(name && p.onboardingComplete === true), discipline: choice(p.discipline, profileDisciplines, "route"),
     level: choice(p.level, ["debutant", "occasionnel", "regulier", "tres_regulier"], "occasionnel"),
     frequency: Math.round(number(p.frequency, 1, 7, 3)),
     duration: choice(Number(p.duration), [30, 45, 60, 75, 90, 120, 150, 180, 210], 60),
@@ -91,7 +92,7 @@ function activityData(item, index, profile, today) {
   if (!date || date.slice(0, 10) > today || !duration || (hasDistance && (!distance || distance * 60 / duration > 120))) {
     throw new HttpError(422, "Une sortie contient une distance, une durée ou une date invalide.");
   }
-  const discipline = item.discipline ? choice(item.discipline, allowedDisciplines, profile.discipline) : profile.discipline;
+  const discipline = item.discipline ? choice(item.discipline, activityDisciplines, profile.discipline) : profile.discipline;
   return {
     id: text(item.id, 120) || "activity-" + (index + 1), title: text(item.title, 70) || "Sortie vélo",
     sessionId: text(item.sessionId, 120) || null, date, createdAt: timestamp(item.createdAt) || date,
@@ -160,7 +161,7 @@ function recoverPlan(raw, now) {
   const type = choice(raw.target?.type, targetTypes, "other");
   const isAdaptive = startDate && normalized.every(week => week.startDate && week.endDate && week.endDate >= week.startDate);
   const settings = isAdaptive ? {
-    startDate, capMinutes: number(raw.capMinutes, 30, 180, 60), discipline: choice(raw.discipline, allowedDisciplines, "route"),
+    startDate, capMinutes: number(raw.capMinutes, 30, 210, 60), discipline: choice(raw.discipline, profileDisciplines, "route"),
     referenceMinutes: number(raw.referenceMinutes, 15, 360), referenceDistance: number(raw.referenceDistance, 1, 500), referenceSpeed: number(raw.referenceSpeed, 5, 60),
     target: raw.target && goalDate ? {type, value: targetValue(raw.target.value, type), slots: number(raw.target.slots, 1, 4, 3)} : null
   } : {};

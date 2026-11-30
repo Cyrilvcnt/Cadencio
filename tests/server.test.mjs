@@ -44,6 +44,11 @@ test("the account screen only offers secure email links and uses the new logo", 
   assert.doesNotMatch(client, /api\/auth\/password|auth-password|PBKDF2/i);
   assert.match(html, /cadencio-logo\.png/);
   assert.match(client, /Recevoir mon lien sécurisé/);
+  const onboardingPractice = html.match(/<select id="onboarding-discipline">([\s\S]*?)<\/select>/)?.[1] || "";
+  const profilePractice = html.match(/<select id="profile-discipline">([\s\S]*?)<\/select>/)?.[1] || "";
+  assert.doesNotMatch(onboardingPractice + profilePractice, /urbain|loisir|polyvalent/i);
+  assert.match(html, /<option value="210">3 h et plus<\/option>/);
+  assert.match(html, /<option value="75">1 h 15<\/option>/);
 });
 
 test("Gemini status explains a missing environment key without hiding the cause", async () => {
@@ -100,20 +105,25 @@ test("Gemini automatically falls back when the configured model is unavailable",
 test("Gemini personalizes every planned ride from the sporting profile without changing its duration", async () => {
   const previousFetch = globalThis.fetch;
   let sentPrompt = "";
+  let sentConfig;
   globalThis.fetch = async (_url, options) => {
     const request = JSON.parse(options.body);
     sentPrompt = request.contents[0].parts[0].text;
+    sentConfig = request.generationConfig;
     const generated = {title:"Cap personnalisé",summary:"Un cycle adapté au profil.",sessions:[{id:"session-1",title:"Endurance vallonnée",short:"Rouler avec souplesse",focus:"Endurance",intensity:"Effort 3/10",desc:"Respiration facile.",goalNote:"Ralentis si le souffle devient inhabituel.",nutritionNote:"",segments:[{name:"Mise en route",instruction:"Pédale souplement à 2/10.",blocks:[]}]}]};
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(generated)}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const data = {profile:{name:"Camille",discipline:"gravel",equipment:["cadence"],terrainPreference:"hilly",referenceDistance:65,nutritionEnabled:false},plan:{title:"Base",summary:"Base",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"warmup",name:"Base",minutes:45,instruction:"Base",blocks:[]}]}]}]}};
+    const data = {profile:{name:"Camille",discipline:"gravel",equipment:["cadence"],terrainPreference:"hilly",referenceDistance:65,nutritionEnabled:false},plan:{title:"Base",summary:"Base",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"warmup",name:"Base",minutes:45,instruction:"Base",blocks:[]}]},{id:"session-2",kind:"ride",day:"Samedi",duration:60,title:"Sortie de base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"main",name:"Endurance",minutes:60,instruction:"Reste facile.",blocks:[]}]}]}]}};
     const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-3.8-flash"}, data);
     assert.equal(result.plan.generatedBy, "gemini");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
     assert.equal(result.plan.weeks[0].sessions[0].title, "Endurance vallonnée");
+    assert.equal(result.plan.weeks[0].sessions[1].title, "Sortie de base");
     assert.match(sentPrompt, /"referenceDistance":65/);
     assert.doesNotMatch(sentPrompt, /Camille/);
+    assert.equal(sentConfig.thinkingConfig.thinkingLevel, "MINIMAL");
+    assert.equal(sentConfig.maxOutputTokens, 12288);
   } finally { globalThis.fetch = previousFetch; }
 });
 

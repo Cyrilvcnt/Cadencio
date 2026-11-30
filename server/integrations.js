@@ -158,9 +158,12 @@ async function requestGemini(env, key, payload, timeout = 9000) {
   let lastModel = modelName(env);
   for (const model of modelCandidates(env)) {
     lastModel = model;
+    const thinkingConfig = model.startsWith("gemini-3") ? {thinkingLevel: "MINIMAL"}
+      : model.startsWith("gemini-2.5") ? {thinkingBudget: 0} : undefined;
+    const requestPayload = thinkingConfig ? {...payload, generationConfig: {...payload.generationConfig, thinkingConfig}} : payload;
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
       method: "POST", headers: {"Content-Type": "application/json", "x-goog-api-key": key},
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(timeout)
+      body: JSON.stringify(requestPayload), signal: AbortSignal.timeout(timeout)
     });
     lastResponse = response;
     if (response.ok || ![404, 503].includes(response.status)) return {response, model};
@@ -231,28 +234,25 @@ async function askGemini(env, context, question = "", premium = false) {
 const programText = (value, limit, fallback = "") => text(value, limit) || fallback;
 
 function mergeGeminiSession(base, suggestion, nutritionEnabled) {
-  if (!suggestion || suggestion.id !== base.id || !Array.isArray(suggestion.segments) || suggestion.segments.length !== base.segments.length) {
-    throw new HttpError(502, "Gemini a renvoyé un programme incomplet. Aucun programme n’a été enregistré.");
-  }
+  const safeSuggestion = suggestion?.id === base.id ? suggestion : {};
+  const proposedSegments = Array.isArray(safeSuggestion.segments) ? safeSuggestion.segments : [];
   const segments = base.segments.map((segment, index) => {
-    const proposed = suggestion.segments[index];
-    if (!proposed || !Array.isArray(proposed.blocks) || proposed.blocks.length !== (segment.blocks?.length || 0)) {
-      throw new HttpError(502, "Gemini a renvoyé un découpage de séance invalide. Aucun programme n’a été enregistré.");
-    }
+    const proposed = proposedSegments[index] || {};
+    const proposedBlocks = Array.isArray(proposed.blocks) ? proposed.blocks : [];
     return {...segment,
       name: programText(proposed.name, 90, segment.name),
       instruction: programText(proposed.instruction, 600, segment.instruction),
       blocks: (segment.blocks || []).map((block, blockIndex) => ({...block,
-        title: programText(proposed.blocks[blockIndex]?.title, 120, block.title),
-        detail: programText(proposed.blocks[blockIndex]?.detail, 450, block.detail)
+        title: programText(proposedBlocks[blockIndex]?.title, 120, block.title),
+        detail: programText(proposedBlocks[blockIndex]?.detail, 450, block.detail)
       }))
     };
   });
   return {...base,
-    title: programText(suggestion.title, 90, base.title), short: programText(suggestion.short, 180, base.short),
-    focus: programText(suggestion.focus, 270, base.focus), intensity: programText(suggestion.intensity, 100, base.intensity),
-    desc: programText(suggestion.desc, 600, base.desc), goalNote: programText(suggestion.goalNote, 600, base.goalNote),
-    nutritionNote: nutritionEnabled ? programText(suggestion.nutritionNote, 350, base.nutritionNote) : "", segments
+    title: programText(safeSuggestion.title, 90, base.title), short: programText(safeSuggestion.short, 180, base.short),
+    focus: programText(safeSuggestion.focus, 270, base.focus), intensity: programText(safeSuggestion.intensity, 100, base.intensity),
+    desc: programText(safeSuggestion.desc, 600, base.desc), goalNote: programText(safeSuggestion.goalNote, 600, base.goalNote),
+    nutritionNote: nutritionEnabled ? programText(safeSuggestion.nutritionNote, 350, base.nutritionNote) : "", segments
   };
 }
 
@@ -272,13 +272,13 @@ export async function personalizeGeneratedPlan(env, data) {
     segments: session.segments.map(segment => ({role: segment.role, minutes: segment.minutes,
       blocks: (segment.blocks || []).map(block => ({minutes: block.minutes}))}))
   })));
-  const prompt = `Tu crées réellement le contenu d'un programme cycliste Cadencio en français. Le calendrier, les durées et le nombre de segments du canevas sont verrouillés pour rester réalistes : ne cherche pas à les modifier. Personnalise chaque séance selon TOUT le profil sportif, les capteurs disponibles, le terrain, les préférences, le ravitaillement et l'objectif. Donne des consignes précises mais compréhensibles sans capteur, avec un repère de ressenti sur 10 et un repère de respiration. N'invente aucune performance passée. N'impose jamais de valeur médicale, de fréquence cardiaque, de puissance ou de quantité nutritionnelle. Si une gêne, un malaise ou une respiration inhabituelle apparaît, indique d'arrêter l'effort. Retourne exactement une proposition pour chacun des identifiants et exactement autant de segments et de blocs que dans le canevas.\n\nPROFIL SPORTIF\n${JSON.stringify(sportProfile)}\n\nOBJECTIF ET CANEVAS VERROUILLÉ\n${JSON.stringify({title:data.plan.title, summary:data.plan.summary, target:data.plan.target, goalDate:data.plan.goalDate, sessions:blueprint})}`;
+  const prompt = `Tu crées réellement le contenu d'un programme cycliste Cadencio en français. Le calendrier, les durées et le nombre de segments du canevas sont verrouillés pour rester réalistes : ne cherche pas à les modifier. Personnalise chaque séance selon TOUT le profil sportif, les capteurs disponibles, le terrain, les préférences, le ravitaillement et l'objectif. Donne des consignes précises mais compréhensibles sans capteur, avec un repère de ressenti sur 10 et un repère de respiration. N'invente aucune performance passée. N'impose jamais de valeur médicale, de fréquence cardiaque, de puissance ou de quantité nutritionnelle. Si une gêne, un malaise ou une respiration inhabituelle apparaît, indique d'arrêter l'effort. Retourne exactement une proposition pour chacun des identifiants et exactement autant de segments et de blocs que dans le canevas. Reste très concis pour que le programme soit généré rapidement : titre 6 mots, résumé 12 mots, description et consignes 18 mots maximum.\n\nPROFIL SPORTIF\n${JSON.stringify(sportProfile)}\n\nOBJECTIF ET CANEVAS VERROUILLÉ\n${JSON.stringify({title:data.plan.title, summary:data.plan.summary, target:data.plan.target, goalDate:data.plan.goalDate, sessions:blueprint})}`;
   const segmentSchema = {type: "object", properties: {name:{type:"string"}, instruction:{type:"string"}, blocks:{type:"array", items:{type:"object", properties:{title:{type:"string"},detail:{type:"string"}}, required:["title","detail"], additionalProperties:false}}}, required:["name","instruction","blocks"], additionalProperties:false};
   const sessionSchema = {type: "object", properties: {id:{type:"string"},title:{type:"string"},short:{type:"string"},focus:{type:"string"},intensity:{type:"string"},desc:{type:"string"},goalNote:{type:"string"},nutritionNote:{type:"string"},segments:{type:"array",items:segmentSchema}}, required:["id","title","short","focus","intensity","desc","goalNote","nutritionNote","segments"], additionalProperties:false};
   let response;
   let usedModel = model;
   try {
-    const result = await requestGemini(env, key, {contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{temperature:0.3,maxOutputTokens:16384,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","sessions"],additionalProperties:false}}}, 18000);
+    const result = await requestGemini(env, key, {contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{temperature:0.2,maxOutputTokens:12288,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","sessions"],additionalProperties:false}}}, 20000);
     response = result.response;
     usedModel = result.model;
   } catch {
@@ -294,9 +294,7 @@ export async function personalizeGeneratedPlan(env, data) {
   }
   const expected = new Map(blueprint.map(item => [item.id, true]));
   const suggestions = new Map((Array.isArray(generated.sessions) ? generated.sessions : []).map(item => [item?.id, item]));
-  if (suggestions.size !== expected.size || [...expected.keys()].some(id => !suggestions.has(id))) {
-    throw new HttpError(502, "Gemini n’a pas personnalisé toutes les séances. Aucun programme n’a été enregistré.");
-  }
+  if (![...expected.keys()].some(id => suggestions.has(id))) throw new HttpError(502, "Gemini n’a personnalisé aucune séance. Aucun programme n’a été enregistré.");
   const plan = {...data.plan,
     title: programText(generated.title, 140, data.plan.title), summary: programText(generated.summary, 900, data.plan.summary),
     generatedBy: "gemini", aiModel: usedModel,
