@@ -833,8 +833,34 @@ h1, h2, h3, .stat-value, #timer-clock { font-variant-numeric: lining-nums; }
 .coach-message.pending { color: var(--muted); font-style: italic; }
 .coach-message.error { color: #8b2b21; background: #fff0eb; border-color: #f0c9bd; }
 .coach-chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; }
-.coach-chat-form input { min-width: 0; min-height: 44px; padding: .62rem .75rem; border: 1px solid #aebdd0; border-radius: 10px; background: #fff; }
+.coach-chat-form textarea { min-width: 0; min-height: 58px; resize: vertical; padding: .62rem .75rem; border: 1px solid #aebdd0; border-radius: 10px; background: #fff; }
 .coach-chat > small { color: var(--muted); }
+.coach-premium-lock { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: 1rem; border: 1px solid #c9d6ec; border-radius: 12px; background: linear-gradient(110deg, #f3f6ff, #fff7ef); }
+.coach-premium-lock p { margin-top: .2rem; color: var(--muted); }
+.programme-week-lock { display: grid; justify-items: start; gap: .65rem; padding: clamp(1.2rem, 3vw, 2rem); border: 1px solid #c8d6ed; border-radius: 14px; background: linear-gradient(125deg, #f3f6ff, #fff8f1); }
+.programme-week-lock p { max-width: 66ch; color: var(--muted); }
+.weekly-ai-result, #coach-advice { white-space: pre-wrap; }
+.weekly-ai-result { margin-top: .9rem; padding: 1rem; border: 1px solid #cfd9ec; border-radius: 12px; background: var(--subtle); }
+
+body.premium-theme {
+  --ink: #211f46;
+  --deep: #6254d9;
+  --deepest: #171630;
+  --sun: #43d5bd;
+  --cobalt: #5345c8;
+  --muted: #565779;
+  --page: #f3f2fb;
+  --line: #d9d5ee;
+  --subtle: #eceafb;
+  --warm: #e2fbf6;
+  --blue: #dedaff;
+}
+body.premium-theme .sidebar { background: linear-gradient(180deg, #171630, #26224f 68%, #1c3e49); }
+body.premium-theme .topbar { background: rgba(248,247,255,.94); border-bottom-color: #d9d5ee; }
+body.premium-theme .premium-hero { background: linear-gradient(115deg, #29225f, #5645b6 63%, #167a76); }
+body.premium-theme .nav-item.active { background: #403775; border-color: #786bc3; }
+body.premium-theme .btn:not(.outline):not(.plain):not(.secondary) { background: #5a4bd0; }
+body.premium-theme .ai-badge { color: #4436b7; background: #e7e3ff; }
 .coach-connection { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; padding: .55rem .65rem; border: 1px solid #d3dfed; border-radius: 10px; background: #f7f9fd; color: var(--muted); font-size: .9rem; }
 .coach-connection-dot { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; }
 .coach-connection[data-state="connected"] .coach-connection-dot { background: #1f9a6b; box-shadow: 0 0 0 4px #dff5eb; }
@@ -866,6 +892,7 @@ h1, h2, h3, .stat-value, #timer-clock { font-variant-numeric: lining-nums; }
   .dashboard-premium-callout .btn { width: 100%; }
   .coach-chat-form { grid-template-columns: minmax(0, 1fr); }
   .coach-chat-form .btn { width: 100%; }
+  .coach-premium-lock { align-items: stretch; flex-direction: column; }
   .sensor-options { grid-template-columns: minmax(0, 1fr); }
 }
 .week-day.has-planned { border-color: #ccd8ee; background: #e3ecff; }

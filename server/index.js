@@ -1,7 +1,7 @@
 import {stravaCommand, stravaReturn} from "./strava.js";
 import {authConfig, digest, logout, rateLimit, startSignIn, userFromRequest, verifySignIn} from "./auth.js";
 import {accountRow, accountUpdateStatement, decodeAccount, generateAccountPlan, HttpError, reviseAccountTarget, text, updateAccount, updateSchedule, updateSessionStatus, reviseAvailability} from "./data.js";
-import {activeSubscription, billingConfig, checkout, coach, geminiStatus, personalizeGeneratedPlan, portal, sponsorFor, updateFromStripe} from "./integrations.js";
+import {activeSubscription, applyCoachPlanChanges, billingConfig, checkout, coach, geminiStatus, personalizeGeneratedPlan, portal, sponsorFor, updateFromStripe} from "./integrations.js";
 import {campaignFields} from "../marketing.js";
 import {parisDate} from "../training.js";
 
@@ -126,10 +126,12 @@ function accountResponse(row, data, user, env, preview = false, previewAvailable
 function coachContext(data, premium) {
   const profile = data.profile;
   const plan = data.plan;
+  const today = parisDate();
   const done = new Set(data.completed.map(item => item.sessionId).filter(Boolean));
-  const sessions = plan.weeks.flatMap(week => week.sessions)
-    .filter(session => session.kind === "ride" && !done.has(session.id)).slice(0, premium ? 8 : 4)
-    .map(session => ({week: session.weekNumber, title: session.title, duration: session.duration,
+  const missed = new Set(plan.missed || []);
+  const sessions = plan.weeks.filter(week => !week.endDate || week.endDate >= today).flatMap(week => week.sessions)
+    .filter(session => session.kind === "ride" && !done.has(session.id) && !missed.has(session.id)).slice(0, premium ? 48 : 4)
+    .map(session => ({id:session.id, week: session.weekNumber, title: session.title, duration: session.duration,
       intensity: session.intensity, focus: session.focus, description: session.desc}));
   return {
     offer: premium ? "premium" : "gratuite", title: plan.title, summary: plan.summary,
@@ -223,10 +225,24 @@ async function routeAPI(request, env, url) {
     return json(await geminiStatus(env));
   }
   if (["/api/coach", "/api/coach/chat"].includes(path) && method === "POST") {
+    if (!premium) throw new HttpError(403, "Le chat et les analyses Gemini sont réservés à Cadencio Premium.");
     const data = decodeAccount(row, premium);
     if (!data.plan) throw new HttpError(422, "Crée d’abord ton programme.");
-    const question = path.endsWith("/chat") ? (await requestJSON(request, 1200)).question : "";
-    return json(await coach(env, user, coachContext(data, premium), question, premium));
+    const context = coachContext(data, premium);
+    const input = path.endsWith("/chat") ? await requestJSON(request, 1200) : {};
+    if (path.endsWith("/chat") && input.revision !== row.revision) throw new HttpError(409, "Une version plus récente existe pour ton compte.");
+    const result = await coach(env, user, context, input.question || "", premium);
+    if (path.endsWith("/chat") && result.action === "modify") {
+      const applied = applyCoachPlanChanges(data, result.changes, context.upcomingSessions.map(session => session.id));
+      if (applied.modifiedCount) {
+        const update = accountUpdateStatement(env.DB, row, applied.data);
+        const saved = await update.run();
+        if (!saved.meta.changes) throw new HttpError(409, "Une version plus récente existe pour ton compte.");
+        return json({...result, changes:undefined, modifiedCount:applied.modifiedCount,
+          account:accountResponse({...row,revision:row.revision+1}, applied.data, user, env, preview, available)});
+      }
+    }
+    return json({...result, changes:undefined, modifiedCount:0});
   }
   if (!(path === "/api/account" && method === "PUT") && !(path === "/api/plan" && (method === "POST" || method === "PATCH"))
     && !(path === "/api/plan/availability" && ["POST","PATCH"].includes(method))
@@ -244,7 +260,7 @@ async function routeAPI(request, env, url) {
   else if (path === "/api/calendar") next = updateSchedule(row, input, premium);
   else if (path === "/api/plan/session") next = updateSessionStatus(row,input,premium);
   else if (path === "/api/plan") next = method === "PATCH" ? reviseAccountTarget(row, input.value, premium)
-    : await personalizeGeneratedPlan(env, generateAccountPlan(row, input.profile, premium, new Date(), Boolean(env.GEMINI_API_KEY)));
+    : await personalizeGeneratedPlan(env, generateAccountPlan(row, input.profile, premium));
   else next = updateAccount(row, input.data, premium, url.searchParams.get("restaurer") === "1");
   const update = accountUpdateStatement(env.DB, row, next);
   const campaign = path === "/api/account" && next.profile.onboardingComplete

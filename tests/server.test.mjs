@@ -3,7 +3,7 @@ import test from "node:test";
 import {createHmac} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createHandler} from "../server/index.js";
-import {coach, geminiStatus, personalizeGeneratedPlan} from "../server/integrations.js";
+import {applyCoachPlanChanges, coach, geminiStatus, personalizeGeneratedPlan} from "../server/integrations.js";
 import {localDatabase} from "../scripts/local-db.mjs";
 
 const origin = "http://127.0.0.1:4173";
@@ -166,6 +166,36 @@ test("a Gemini outage never prevents Cadencio from returning the safe structured
   } finally { globalThis.fetch = previousFetch; }
 });
 
+test("the Gemini coach is reserved for Premium accounts", async () => {
+  const app = harness({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45)});
+  const user = await login(app, "free-coach@example.test");
+  const response = await app.request("/api/coach/chat", {
+    method:"POST", cookie:user.cookie, body:{question:"Allège ma prochaine séance", revision:0}
+  });
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /Premium/);
+});
+
+test("Premium chat changes only explicitly allowed future rides", () => {
+  const first = {id:"future-1", kind:"ride", weekNumber:1, duration:60, title:"Endurance", short:"Endurance", focus:"Base",
+    intensity:"Facile", desc:"Reste facile.", segments:[{role:"warmup", minutes:10, instruction:"Souple."},
+      {role:"main", minutes:40, instruction:"Reste facile."}, {role:"cooldown", minutes:10, instruction:"Calme."}]};
+  const second = {...structuredClone(first), id:"protected-2", title:"Séance protégée"};
+  const data = {profile:{duration:90}, completed:[], schedule:{}, plan:{id:"plan-1", startDate:"2026-11-30", capMinutes:90,
+    weeks:[{weekNumber:1, startDate:"2026-11-30", endDate:"2026-12-06", sessions:[first, second]}]}};
+  const applied = applyCoachPlanChanges(data, [
+    {id:"future-1", title:"Tempo contrôlé", focus:"Tempo", duration:120, intensity:"Effort 5/10", cue:"Respiration régulière."},
+    {id:"protected-2", title:"Ne doit pas changer", duration:30}
+  ], ["future-1"], new Date("2026-11-30T12:00:00Z"));
+  const sessions = applied.data.plan.weeks[0].sessions;
+  assert.equal(applied.modifiedCount, 1);
+  assert.equal(sessions[0].title, "Tempo contrôlé");
+  assert.equal(sessions[0].duration, 90);
+  assert.equal(sessions[0].segments.find(segment => segment.role === "main").minutes, 70);
+  assert.equal(sessions[1].title, "Séance protégée");
+  assert.equal(applied.data.plan.generatedBy, "gemini");
+});
+
 test("authentication links allow 10 requests per email and 20 per IP each hour", async () => {
   const byEmail = harness({RATE_LIMIT_SECRET: "test-rate-limit-secret"});
   for (let attempt = 1; attempt <= 10; attempt += 1) {
@@ -253,6 +283,30 @@ test("one-time authentication, account isolation, conflict detection and deletio
   assert.equal((await app.request("/api/account", {method: "DELETE", cookie: alice.cookie})).status, 200);
   assert.equal((await app.request("/api/account", {cookie: newDevice.cookie})).status, 401);
   assert.equal((await app.DB.prepare("SELECT COUNT(*) AS total FROM training_accounts").first()).total, 1);
+});
+
+test("a free account must finish its active cycle before starting another", async () => {
+  const app = harness();
+  const user = await login(app, "free-cycle@example.test");
+  let current = await account(app, user.cookie);
+  current.data.profile = {...current.data.profile, name:"Noa", onboardingComplete:true, frequency:2, duration:60};
+  current = await (await app.request("/api/account", {method:"PUT", cookie:user.cookie,
+    body:{revision:current.revision, data:current.data}})).json();
+  current = await (await app.request("/api/plan", {method:"POST", cookie:user.cookie,
+    body:{revision:current.revision, profile:current.data.profile}})).json();
+  const blocked = await app.request("/api/plan", {method:"POST", cookie:user.cookie,
+    body:{revision:current.revision, profile:current.data.profile}});
+  assert.equal(blocked.status, 403);
+  assert.match((await blocked.json()).error, /Termine ton cycle actuel/);
+  const rides = current.data.plan.weeks.flatMap(week => week.sessions).filter(session => session.kind === "ride");
+  current.data.completed = rides.map((session, index) => ({id:`done-${index}`, sessionId:session.id, title:session.title,
+    duration:session.duration, distance:20, date:`2026-11-${String(Math.min(30, index + 1)).padStart(2, "0")}T12:00:00Z`, feeling:"confortable"}));
+  current = await (await app.request("/api/account", {method:"PUT", cookie:user.cookie,
+    body:{revision:current.revision, data:current.data}})).json();
+  const replacement = await app.request("/api/plan", {method:"POST", cookie:user.cookie,
+    body:{revision:current.revision, profile:current.data.profile}});
+  assert.equal(replacement.status, 200);
+  assert.equal((await replacement.json()).data.planArchives.length, 1);
 });
 
 test("Stripe sandbox only unlocks a verified subscription for the right account", async () => {

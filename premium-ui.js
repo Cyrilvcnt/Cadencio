@@ -15,7 +15,7 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
   const calendarSelect = id("calendar-session");
   const calendarDate = id("calendar-date");
   const calendarForm = id("calendar-form");
-  let active = "compare";
+  let active = "ai";
   let monthMode = false;
   let calendarWeek = weekStart(todayKey());
   let visiblePlanId = null;

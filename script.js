@@ -2,7 +2,7 @@ import {installOnboarding} from "./onboarding.js?v=19";
 import {renderWeek, renderArchives, installStrava} from "./rider-ui.js?v=19";
 import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js?v=19";
 import {getCampaign} from "./marketing.js?v=19";
-import {createPremiumWorkspace} from "./premium-ui.js?v=19";
+import {createPremiumWorkspace} from "./premium-ui.js?v=20";
 import {scheduledDate} from "./premium-model.js?v=19";
 import {escapeHtml, renderWorkout} from "./workout.js?v=19";
 
@@ -277,17 +277,17 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
   });
 
   function canCreateProgram() {
-    // L'offre gratuite comprend un premier programme. Toute nouvelle génération
-    // après ce premier cycle nécessite Premium. Un ancien programme structuré
-    // peut toutefois être remplacé une fois par sa version Gemini.
-    return !state.freePlanUsed || Boolean(state.premium) || Boolean(coachAvailable && state.plan
-      && (state.plan.generatedBy !== "gemini" || Number(state.plan.engineVersion || 1) < 2));
+    if (!state.freePlanUsed || state.premium || !state.plan) return true;
+    const rides = getAllSessions().filter(session => session.kind === "ride");
+    const finishedByRides = rides.length > 0 && rides.every(session => isDone(session));
+    const lastDay = state.plan.weeks?.at(-1)?.endDate;
+    return finishedByRides || Boolean(lastDay && lastDay < parisDate());
   }
 
   function showProgramCreationPaywall() {
     showModal(
-      "Nouvelle création réservée à Premium",
-      "L'offre gratuite comprend un premier programme. Pour en créer un nouveau à partir de paramètres différents, passe à Premium. Ton programme actuel et tes sorties déjà enregistrées restent conservés.",
+      "Termine ce cycle ou passe à Premium",
+      "Avec l’offre gratuite, le programme actif doit être terminé avant d’en créer un autre. Premium permet de le remplacer immédiatement et de demander à Gemini de modifier les séances futures. Ton historique reste conservé.",
       "Découvrir Premium",
       () => navigate("premium")
     );
@@ -302,14 +302,14 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       button.setAttribute("aria-disabled", String(!allowed));
       button.classList.toggle("is-locked", !allowed);
       button.title = allowed
-        ? state.freePlanUsed ? "Remplacer l’ancien programme par la nouvelle version Cadencio" : "Créer ton premier programme"
-        : "Une nouvelle création nécessite Premium";
+        ? state.freePlanUsed ? "Créer le programme suivant" : "Créer ton premier programme"
+        : "Termine le cycle actuel ou passe à Premium";
     });
     const submitButton = document.querySelector('#builder-form button[type="submit"]');
     if (submitButton) {
       submitButton.disabled = !allowed;
       submitButton.setAttribute("aria-disabled", String(!allowed));
-      submitButton.title = allowed ? "Générer le programme" : "Une nouvelle création nécessite Premium";
+      submitButton.title = allowed ? "Générer le programme" : "Termine le cycle actuel ou passe à Premium";
     }
     const helper = document.getElementById("builder-access-note");
     if (helper) helper.hidden = allowed;
@@ -553,6 +553,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
   function renderIdentity() {
     const name = state.profile.name || "Ton prénom";
     const initial = (name.trim()[0] || "V").toUpperCase();
+    document.body.classList.toggle("premium-theme", Boolean(state.premium));
 
     document.getElementById("side-name").textContent = name;
     document.getElementById("top-name").textContent = name;
@@ -725,11 +726,12 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       document.getElementById("readiness-detail").textContent = plan.readiness.text;
       document.getElementById("revise-target").hidden = !plan.target || plan.target.type === "other";
     }
-    document.getElementById("coach-button").hidden = coachConnection !== "connected";
-    document.getElementById("coach-button").textContent = state.premium ? "Obtenir mon bilan Gemini approfondi" : "Demander un éclairage à Gemini";
-    document.getElementById("coach-chat").hidden = false;
-    document.getElementById("coach-chat-form").hidden = coachConnection !== "connected";
-    if (!coachStatusLoaded) void loadCoachStatus();
+    document.getElementById("coach-premium-lock").hidden = state.premium;
+    document.getElementById("coach-button").hidden = !state.premium || coachConnection !== "connected";
+    document.getElementById("coach-button").textContent = "Obtenir mon bilan Gemini approfondi";
+    document.getElementById("coach-chat").hidden = !state.premium;
+    document.getElementById("coach-chat-form").hidden = !state.premium || coachConnection !== "connected";
+    if (state.premium && !coachStatusLoaded) void loadCoachStatus();
   }
 
   function paintCoachStatus(result = null) {
@@ -754,8 +756,8 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       coachConnection = "error";
       paintCoachStatus({connected: false, message: error.message});
     }
-    document.getElementById("coach-button").hidden = coachConnection !== "connected";
-    document.getElementById("coach-chat-form").hidden = coachConnection !== "connected";
+    document.getElementById("coach-button").hidden = !state.premium || coachConnection !== "connected";
+    document.getElementById("coach-chat-form").hidden = !state.premium || coachConnection !== "connected";
   }
 
   function renderProgramme() {
@@ -827,6 +829,14 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
 
     let rideNumber = 0;
     const container = document.getElementById("programme-list");
+    const revealUntil = new Date(Date.parse(parisDate() + "T00:00:00Z") + 7 * 86_400_000).toISOString().slice(0, 10);
+    const progressivelyLocked = !state.premium && selectedWeek.weekNumber > 1
+      && Boolean(selectedWeek.startDate && selectedWeek.startDate > revealUntil);
+    if (progressivelyLocked) {
+      const unlockDay = new Date(Date.parse(selectedWeek.startDate + "T00:00:00Z") - 7 * 86_400_000).toISOString().slice(0, 10);
+      container.innerHTML = `<div class="programme-week-lock"><span class="ai-badge">Semaine planifiée</span><h3>Cette semaine se dévoilera le ${escapeHtml(shortDay(unlockDay))}</h3><p>Ton programme gratuit avance semaine après semaine. Premium affiche immédiatement tout le cycle et permet de demander des modifications à Gemini.</p><button class="btn outline small" type="button" data-page="premium">Voir l’accès complet</button></div>`;
+      return;
+    }
     if (!selectedWeek.sessions.length) {
       container.innerHTML = `<div class="empty-note">Aucune séance n'est disponible pour cette semaine.</div>`;
       return;
@@ -1888,9 +1898,13 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     const pending = append("assistant pending", "Gemini analyse ton programme…");
     try {
       if (!await syncAccountData()) throw new Error("Enregistre tes modifications avant de poser ta question.");
-      const result = await api("/api/coach/chat", "POST", {question});
+      const result = await api("/api/coach/chat", "POST", {question, revision});
+      if (result.account) {
+        acceptAccount(result.account);
+        renderAll();
+      }
       pending.classList.remove("pending");
-      pending.textContent = result.advice;
+      pending.textContent = result.advice + (result.modifiedCount ? `\n\n✓ ${result.modifiedCount} séance${result.modifiedCount > 1 ? "s" : ""} future${result.modifiedCount > 1 ? "s" : ""} mise${result.modifiedCount > 1 ? "s" : ""} à jour.` : "");
     } catch (error) {
       pending.classList.remove("pending");
       pending.classList.add("error");
@@ -1900,6 +1914,20 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       input.disabled = false;
       input.focus();
     }
+  });
+
+  document.getElementById("weekly-ai-analysis").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    const output = document.getElementById("weekly-ai-result");
+    button.disabled = true;
+    output.hidden = false;
+    output.textContent = "Gemini analyse tes sorties, tes sensations et les séances à venir…";
+    try {
+      if (!await syncAccountData()) throw new Error("Enregistre tes modifications avant de lancer l’analyse.");
+      const result = await api("/api/coach", "POST");
+      output.textContent = result.advice;
+    } catch (error) { output.textContent = error.message; }
+    finally { button.disabled = false; }
   });
 
   document.getElementById("modal-close").addEventListener("click", () => {

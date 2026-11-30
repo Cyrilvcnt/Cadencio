@@ -107,7 +107,7 @@
      <div class="brand-name">Cadencio</div>
      <button class="collapse-menu" type="button" id="collapse-menu" aria-controls="main-sidebar" aria-expanded="true" aria-label="Réduire la barre latérale"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m8-11-3 3 3 3"/></svg><span>Réduire</span></button>
     </div>
-    <div class="side-premium"><strong>Cadencio Premium</strong><p>Cycles illimités, bilan IA approfondi, comparaisons et exports.</p><button data-page="premium" type="button">Découvrir Premium</button></div>
+    <div class="side-premium"><strong>Cadencio Premium</strong><p>Chat IA, cycle modifiable, analyse hebdomadaire et accès complet.</p><button data-page="premium" type="button">Découvrir Premium</button></div>
     <nav aria-label="Navigation principale" class="nav-list">
      <button class="nav-item active" data-page="dashboard">
       <svg viewbox="0 0 24 24">
@@ -245,7 +245,7 @@
       <section class="panel weekly-overview" aria-labelledby="week-overview-title"><div class="panel-head"><h2 id="week-overview-title">Ma semaine à vélo</h2><button class="text-link" data-page="calendrier">Ouvrir le calendrier</button></div>
        <p id="week-caption"></p><div class="week-strip" id="week-strip"></div><div id="week-totals" class="summary-line"></div></section>
       <section class="dashboard-premium-callout" id="dashboard-premium-callout">
-       <div><span class="premium-eyebrow">Cadencio Premium</span><h2>Transforme chaque sortie en prochain progrès.</h2><p>Enchaîne les cycles, compare 12 mois d’activité, exporte ton planning et obtiens un bilan Gemini plus approfondi.</p></div>
+       <div><span class="premium-eyebrow">Cadencio Premium</span><h2>Un entraîneur IA qui fait évoluer ton cycle.</h2><p>Discute avec Gemini, adapte toutes tes prochaines séances, analyse ta semaine et consulte immédiatement l’ensemble du programme.</p></div>
        <button class="btn secondary" type="button" data-page="premium">Voir l’offre Premium</button>
       </section>
       <section aria-labelledby="dashboard-stats-title">
@@ -356,11 +356,12 @@
        </div>
        <button class="btn outline small" id="coach-button" type="button" hidden>Demander un éclairage à Gemini</button>
        <p id="coach-advice" class="coach-detail" role="status" hidden></p>
+       <div class="coach-premium-lock" id="coach-premium-lock" hidden><div><strong>Le programme gratuit est créé par l’IA, puis reste stable.</strong><p>Avec Premium, discute avec Gemini et demande-lui de réorganiser toutes tes prochaines séances.</p></div><button class="btn outline small" type="button" data-page="premium">Découvrir le coaching Premium</button></div>
        <div class="coach-chat" id="coach-chat" hidden>
-        <div class="coach-chat-heading"><div><h3>Poser une question sur ce programme</h3><p>Gemini répond uniquement à propos de ton cycle Cadencio et de ses séances.</p></div><span class="ai-badge">Gemini</span></div>
+        <div class="coach-chat-heading"><div><h3>Parler à ton entraîneur IA</h3><p>Demande une explication ou une modification de tes prochaines séances. Gemini reste uniquement dans le cadre de ton entraînement cycliste.</p></div><span class="ai-badge">Premium · Gemini</span></div>
         <div class="coach-connection" id="coach-connection"><span class="coach-connection-dot" aria-hidden="true"></span><span id="coach-connection-text">Vérification de la connexion Gemini…</span><button class="text-link" id="coach-test" type="button">Tester à nouveau</button></div>
         <div class="coach-messages" id="coach-messages" aria-live="polite"></div>
-        <form id="coach-chat-form" class="coach-chat-form"><label class="sr-only" for="coach-question">Question sur le programme</label><input id="coach-question" maxlength="500" placeholder="Ex. Pourquoi cette séance est-elle plus courte ?" required><button class="btn small" type="submit">Envoyer</button></form>
+        <form id="coach-chat-form" class="coach-chat-form"><label class="sr-only" for="coach-question">Question sur le programme</label><textarea id="coach-question" maxlength="500" rows="2" placeholder="Ex. Allège ma semaine prochaine et garde une sortie longue le week-end." required></textarea><button class="btn small" type="submit">Envoyer</button></form>
         <small>Cadencio ne remplace pas un professionnel de santé. En cas de douleur ou de malaise, arrête la séance.</small>
        </div>
      </section>
@@ -387,7 +388,7 @@
          Créer mon programme
         </h1>
         <p class="subheading">
-         Ton premier programme est inclus gratuitement. Les cycles suivants sont réservés à Premium.
+         En gratuit, termine ton cycle actif avant d’en créer un autre. Premium permet de le remplacer à tout moment.
         </p>
        </div>
       </div>
@@ -710,8 +711,8 @@
           </div>
          </div>
          <div class="builder-access-note" id="builder-access-note" hidden>
-          <strong>Une nouvelle création est réservée à Premium.</strong>
-          <span>Ton offre gratuite conserve ton premier programme et te permet de valider toutes ses séances.</span>
+          <strong>Ton cycle actuel doit d’abord être terminé.</strong>
+          <span>Continue à valider tes sorties, ou passe à Premium pour créer un autre programme dès maintenant.</span>
           <button class="btn outline small" type="button" data-page="premium">Découvrir Premium</button>
          </div>
          <div class="form-submit">
@@ -864,8 +865,8 @@
       <div class="premium-hero">
        <div>
         <p class="hero-label">Cadencio Premium</p>
-        <h1>Tes outils d’entraînement</h1>
-        <p>Enchaîne les cycles, analyse ton évolution et bénéficie d’un accompagnement Gemini plus approfondi.</p>
+        <h1>Ton espace d’entraînement augmenté</h1>
+        <p>Discute avec Gemini, fais modifier ton cycle, analyse chaque semaine et débloque tous les outils avancés.</p>
         <p id="premium-status" class="premium-status" role="status" hidden></p>
        </div>
        <div class="premium-mark" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -873,21 +874,31 @@
       <section id="preview-controls" class="panel" hidden><h2>Essai privé des outils</h2><p id="preview-copy"></p><button class="btn outline" id="toggle-preview" type="button"></button></section>
       <div id="premium-intro" hidden>
        <div class="premium-grid">
-        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">▦</span><h2>Export du calendrier</h2><p>Emporte ton planning dans ton agenda avec un fichier .ics. La planification dans Cadencio est gratuite.</p></article>
-        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">≋</span><h2>Comparaison</h2><p>Choisis deux périodes et retrouve leurs écarts de distance, de temps, de volume et de vitesse.</p></article>
-        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">✦</span><h2>Bilan IA approfondi</h2><p>Gemini relie ton profil, l’avancement du cycle et tes dernières sensations pour expliquer les choix du programme.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">✦</span><h2>Programme modifiable par l’IA</h2><p>Explique tes envies à Gemini : il peut réécrire les séances futures, leurs durées et leurs consignes dans tes limites disponibles.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">◫</span><h2>Analyse IA de la semaine</h2><p>Relie les sorties réalisées, le ressenti, la respiration et l’objectif pour comprendre la semaine et préparer la suivante.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">▦</span><h2>Cycle entièrement visible</h2><p>Consulte toutes les semaines immédiatement, crée un autre cycle avant la fin et exporte ton calendrier.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">≋</span><h2>Comparaisons avancées</h2><p>Compare deux périodes sur douze mois : distance, temps, volume et vitesse moyenne.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">◎</span><h2>Historique et objectifs étendus</h2><p>Conserve douze mois visibles, enchaîne les cycles et suis jusqu’à dix objectifs en parallèle.</p></article>
+        <article class="feature-card"><span class="feature-symbol" aria-hidden="true">×</span><h2>Sans publicité</h2><p>Profite d’un espace personnel sans annonce, avec export du programme, du calendrier et de l’historique.</p></article>
        </div>
        <section class="panel pricing-card" id="premium-offer">
         <div><h2>Offre Premium</h2><div class="price" id="premium-example-price">4,99 € <small>par mois</small></div><p id="billing-notice">Tarif envisagé. Les abonnements ne sont pas encore ouverts.</p></div>
-        <ul><li>Nouveaux cycles sans limite et jusqu’à 10 objectifs</li><li>Bilan Gemini approfondi sur le cycle</li><li>Comparaisons sur 12 mois et exports calendrier</li><li>Aucune publicité dans l’espace personnel</li></ul>
+        <ul><li>Chat Gemini réservé à Premium</li><li>Modification IA de toutes les séances futures</li><li>Analyse hebdomadaire IA et cycle visible immédiatement</li><li>Nouveaux cycles avant la fin et jusqu’à 10 objectifs</li><li>Comparaisons sur 12 mois, exports et aucune publicité</li></ul>
         <button class="btn" id="activate-premium" type="button" disabled>Abonnements à venir</button>
        </section>
       </div>
       <section id="premium-workspace" class="premium-workspace" aria-label="Outils Premium" hidden>
        <div class="premium-tabs" role="tablist" aria-label="Outils Premium">
-
+        <button id="tab-ai" type="button" role="tab" aria-selected="true" aria-controls="premium-ai" data-premium-tab="ai">Analyse IA</button>
         <button id="tab-compare" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="premium-compare" data-premium-tab="compare">Comparaison</button>
        </div>
+
+       <section class="panel premium-panel premium-ai-panel" id="premium-ai" role="tabpanel" aria-labelledby="tab-ai">
+        <div class="panel-head"><div><h2>Analyse IA de ma semaine</h2><p class="panel-subtitle">Gemini relie tes sorties, tes sensations et les séances à venir pour proposer trois priorités concrètes.</p></div></div>
+        <button class="btn" id="weekly-ai-analysis" type="button">Analyser ma semaine</button>
+        <p class="weekly-ai-result" id="weekly-ai-result" role="status" hidden></p>
+        <p class="notice">Cette analyse reste un outil d’entraînement général et ne remplace pas un avis médical.</p>
+       </section>
 
        <section class="panel premium-panel" id="premium-compare" role="tabpanel" aria-labelledby="tab-compare" hidden>
         <div class="panel-head"><div><h2>Comparer deux périodes</h2><p class="panel-subtitle">Mesure l’évolution sur tes sorties enregistrées.</p></div></div>
@@ -1256,7 +1267,7 @@
     </div>
    </div>
   </div>
-  <script type="module" src="/script.js?v=22"></script>
+  <script type="module" src="/script.js?v=23"></script>
 
  </body>
 </html>

@@ -264,11 +264,20 @@ export function updateAccount(row, submitted, premium, restore = false, now = ne
   return {profile, completed, goals, plan: refreshProgram(plan, completed, now,schedule), planArchives, schedule, freePlanUsed, premium};
 }
 
-export function generateAccountPlan(row, submittedProfile, premium, now = new Date(), allowStructuredUpgrade = false) {
+function completedCycle(data, now) {
+  if (!data.plan) return true;
+  const rides = data.plan.weeks.flatMap(week => week.sessions).filter(session => session.kind === "ride");
+  const completed = new Set(data.completed.map(activity => activity.sessionId).filter(Boolean));
+  if (rides.length && rides.every(session => completed.has(session.id))) return true;
+  const lastDay = data.plan.weeks.at(-1)?.endDate;
+  return Boolean(lastDay && lastDay < parisDate(now));
+}
+
+export function generateAccountPlan(row, submittedProfile, premium, now = new Date()) {
   const data = decodeAccount(row, premium, now);
-  const aiUpgrade = allowStructuredUpgrade && data.plan
-    && (data.plan.generatedBy !== "gemini" || Number(data.plan.engineVersion || 1) < 2);
-  if (data.freePlanUsed && !premium && !aiUpgrade) throw new HttpError(403, "Une nouvelle création est réservée à Premium.");
+  if (data.freePlanUsed && !premium && !completedCycle(data, now)) {
+    throw new HttpError(403, "Termine ton cycle actuel avant d’en créer un autre, ou passe à Premium pour le remplacer maintenant.");
+  }
   if (!data.profile.onboardingComplete) throw new HttpError(403, "Termine ton profil avant de créer un programme.");
   data.profile = profileData({...data.profile, ...submittedProfile, name: data.profile.name, onboardingComplete: true}, data.profile, now, false);
   const p = data.profile;
