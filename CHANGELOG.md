@@ -2,6 +2,7 @@
 
 ## V16
 
+- Trois guides publics pour le référencement : programme vélo personnalisé, entraînement débutant et préparation d’une sortie longue, avec liens internes et sitemap enrichi.
 - Nouvelle identité alpine, calendrier semaine et mois gratuit, tableau de bord hebdomadaire et objectifs modifiables.
 - Inscription et reconnexion autonomes par lien e-mail sécurisé, sans mot de passe, avec profil guidé en quatre étapes.
 - Nouveau logo Cadencio haute définition sur la vitrine, l’espace connecté, la confirmation et les favicons.

@@ -7,7 +7,7 @@ const root = new URL("../", import.meta.url);
 const dist = new URL("./dist/", root);
 const siteBuild = process.argv.includes("--sites");
 const entryFile = new URL("./dist/entry.js", root);
-const files = ["index.html", "app.html", "privacy.html", "guide.html", "style.css", "landing.css", "workout.css", "script.js", "landing.js", "training.js", "marketing.js", "workout.js", "premium-model.js", "premium-ui.js", "rider-ui.js", "onboarding.js", "public-landing.js"];
+const files = ["index.html", "app.html", "privacy.html", "guide.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html", "style.css", "landing.css", "seo.css", "workout.css", "script.js", "landing.js", "training.js", "marketing.js", "workout.js", "premium-model.js", "premium-ui.js", "rider-ui.js", "onboarding.js", "public-landing.js"];
 await build({entryPoints:[fileURLToPath(new URL("landing.js",root))],outfile:fileURLToPath(new URL("public-landing.js",root)),bundle:true,format:"iife",platform:"browser",target:"es2020"});
 for (const file of await readdir(new URL("./assets/", root))) files.push("assets/" + file);
 const assets = Object.fromEntries(await Promise.all(files.map(async file => ["/" + file, (await readFile(new URL(file, root))).toString("base64")])));

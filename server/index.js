@@ -313,7 +313,9 @@ async function staticPage(request, env, url, getAsset) {
       200, {"Content-Type": "text/plain; charset=utf-8"});
   }
   if (url.pathname === "/sitemap.xml" && indexable) {
-    return respond('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + escape(origin) + '/</loc></url></urlset>', 200,
+    const publicPages = ["/", "/programme-velo-personnalise", "/entrainement-velo-debutant", "/preparer-sortie-longue-velo"];
+    const urls = publicPages.map(path => '<url><loc>' + escape(origin + path) + '</loc><lastmod>2026-12-01</lastmod></url>').join("");
+    return respond('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>', 200,
       {"Content-Type": "application/xml; charset=utf-8"});
   }
   if (["/sources/cadencio-v16.zip", "/sources/cadencio-v15.zip", "/sources/cadencio-v14.zip"].includes(url.pathname)) {
@@ -323,15 +325,28 @@ async function staticPage(request, env, url, getAsset) {
       "Content-Type": types.zip, "Content-Disposition": 'attachment; filename="cadencio-v16.zip"'
     }) : respond(null, 404);
   }
+  const publicRoutes = new Map([
+    ["/programme-velo-personnalise", "/programme-velo-personnalise.html"],
+    ["/entrainement-velo-debutant", "/entrainement-velo-debutant.html"],
+    ["/preparer-sortie-longue-velo", "/preparer-sortie-longue-velo.html"]
+  ]);
   const file = url.pathname === "/" ? "/index.html" : appPaths.has(url.pathname) ? "/app.html"
-    : url.pathname === "/confidentialite" ? "/privacy.html" : url.pathname === "/guide" ? "/guide.html" : url.pathname;
-  if (!/^\/(?:index\.html|app\.html|privacy\.html|guide\.html|(?:landing|style|workout)\.css|(?:landing|public-landing|script|training|marketing|workout|premium-model|premium-ui|rider-ui|onboarding)\.js|assets\/[a-zA-Z0-9.\-]+)$/.test(file)) return respond("Page introuvable", 404);
+    : url.pathname === "/confidentialite" ? "/privacy.html" : url.pathname === "/guide" ? "/guide.html"
+    : publicRoutes.get(url.pathname) || url.pathname;
+  if (!/^\/(?:index\.html|app\.html|privacy\.html|guide\.html|programme-velo-personnalise\.html|entrainement-velo-debutant\.html|preparer-sortie-longue-velo\.html|(?:landing|seo|style|workout)\.css|(?:landing|public-landing|script|training|marketing|workout|premium-model|premium-ui|rider-ui|onboarding)\.js|assets\/[a-zA-Z0-9.\-]+)$/.test(file)) return respond("Page introuvable", 404);
   let content = await getAsset(file);
   if (!content) return respond("Page introuvable", 404);
   const type = file.split(".").at(-1);
   const options = {"Content-Type": types[type] || "application/octet-stream"};
-  if (file === "/index.html") {
-    const meta = indexable ? '<link rel="canonical" href="' + escape(origin) + '/"><meta property="og:url" content="' + escape(origin) + '/">' : '<meta name="robots" content="noindex">';
+  const canonicalPaths = new Map([
+    ["/index.html", "/"],
+    ["/programme-velo-personnalise.html", "/programme-velo-personnalise"],
+    ["/entrainement-velo-debutant.html", "/entrainement-velo-debutant"],
+    ["/preparer-sortie-longue-velo.html", "/preparer-sortie-longue-velo"]
+  ]);
+  if (canonicalPaths.has(file)) {
+    const canonical = origin + canonicalPaths.get(file);
+    const meta = indexable ? '<link rel="canonical" href="' + escape(canonical) + '"><meta property="og:url" content="' + escape(canonical) + '">' : '<meta name="robots" content="noindex">';
     const social = origin ? '<meta property="og:image" content="' + escape(origin) + '/assets/cols-alpins.webp"><meta name="twitter:card" content="summary_large_image">' : "";
     const sourceLink = env.SHOW_SOURCE_ARCHIVE === "1" && env.AUTH_MODE === "sites" && request.headers.get("oai-authenticated-user-id")
       ? '<a href="/sources/cadencio-v16.zip" download>Télécharger les sources</a>' : "";

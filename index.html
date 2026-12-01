@@ -125,13 +125,21 @@
         <details><summary>Comment se souvenir de ses sorties ?</summary><p>Ajoute chaque sortie dans ton journal, puis relie-la à la séance prévue si elle correspond. Tes progrès se calculent à partir des activités enregistrées.</p></details>
       </div>
     </section>
+    <section class="guides-band" aria-labelledby="guides-title"><div class="wrap space">
+      <div class="section-intro"><div><p class="overline">Guides vélo</p><h2 id="guides-title">Comprendre avant de progresser.</h2></div><p>Des repères concrets pour construire un programme réaliste, débuter avec régularité et préparer une sortie plus longue.</p></div>
+      <div class="guide-grid">
+        <a class="guide-card" href="/programme-velo-personnalise"><span>Programme</span><h3>Comment personnaliser un programme vélo&nbsp;?</h3><p>Objectif, disponibilités, terrain, capteurs et sensations&nbsp;: découvre ce qui façonne chaque semaine.</p><strong>Découvrir le fonctionnement</strong></a>
+        <a class="guide-card" href="/entrainement-velo-debutant"><span>Débuter</span><h3>Commencer l’entraînement vélo simplement</h3><p>Trois types de séances et des repères de respiration faciles à utiliser, même sans capteur.</p><strong>Lire le guide débutant</strong></a>
+        <a class="guide-card" href="/preparer-sortie-longue-velo"><span>Objectif</span><h3>Préparer une sortie longue à vélo</h3><p>Augmente progressivement la durée et apprends à vérifier si ton objectif reste réaliste.</p><strong>Préparer une sortie longue</strong></a>
+      </div>
+    </div></section>
     <section class="file-guide wrap" id="lancer" data-file-guide hidden aria-labelledby="file-title">
       <h2 id="file-title">Lancer Cadencio sous Windows</h2><p>Tu consultes la vitrine depuis les fichiers téléchargés. Pour utiliser les comptes et le journal des sorties, installe Node.js 22.13 ou plus récent et double-clique sur <code>LANCER-CADENCIO.cmd</code>. Tu peux aussi ouvrir un terminal dans le dossier qui contient <code>package.json</code> et lancer cette commande.</p><pre><code>node scripts/dev.mjs</code></pre><p>Garde cette fenêtre ouverte et consulte <a href="http://127.0.0.1:4173/">http://127.0.0.1:4173/</a> dans ton navigateur. Le guide d’installation de l’archive détaille les sauvegardes et le lancement.</p>
     </section>
   </main>
   <footer class="site-footer" id="telechargement"><div class="footer-inner wrap">
     <a class="wordmark" href="./index.html"><span class="mark" aria-hidden="true"></span>Cadencio</a>
-    <nav aria-label="Liens de pied de page"><a href="./guide.html">Installation et données</a><a href="./privacy.html">Confidentialité</a><button type="button" id="open-preferences" data-online-only>Mesure des campagnes</button><!-- PRIVATE_SOURCE_LINK --></nav>
+    <nav aria-label="Liens de pied de page"><a href="/programme-velo-personnalise">Programme vélo</a><a href="/entrainement-velo-debutant">Guide débutant</a><a href="/preparer-sortie-longue-velo">Sortie longue</a><a href="./privacy.html">Confidentialité</a><button type="button" id="open-preferences" data-online-only>Mesure des campagnes</button><!-- PRIVATE_SOURCE_LINK --></nav>
   </div></footer>
   <dialog id="preferences" aria-labelledby="preferences-title"><form method="dialog">
     <h2 id="preferences-title">Mesure des campagnes</h2><p>Avec ton accord, Cadencio compte les visites et les profils finalisés issus de liens de campagne. Les résultats sont regroupés par jour et par campagne. Ton historique sportif reste dans ton espace.</p>

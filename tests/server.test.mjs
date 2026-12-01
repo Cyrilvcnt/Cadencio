@@ -60,6 +60,25 @@ test("the public homepage exposes the AdSense ownership tag", async () => {
   assert.match(html, /<meta name="google-adsense-account" content="ca-pub-6925775162095349">/);
 });
 
+test("public training guides are indexable and included in the sitemap", async () => {
+  const files = Object.fromEntries(await Promise.all([
+    "index.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html"
+  ].map(async file => ["/" + file, new Uint8Array(await readFile(new URL("../" + file, import.meta.url)))])));
+  const run = createHandler(path => files[path] || null);
+  const env = {SITE_PUBLIC:"1", SITE_ORIGIN:"https://cadencio.eu"};
+  for (const path of ["/programme-velo-personnalise", "/entrainement-velo-debutant", "/preparer-sortie-longue-velo"]) {
+    const response = await run(new Request("https://cadencio.eu" + path), env);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, new RegExp('<link rel="canonical" href="https://cadencio\\.eu' + path + '">'));
+    assert.doesNotMatch(html, /name="robots" content="noindex"/);
+  }
+  const sitemap = await (await run(new Request("https://cadencio.eu/sitemap.xml"), env)).text();
+  assert.match(sitemap, /programme-velo-personnalise/);
+  assert.match(sitemap, /entrainement-velo-debutant/);
+  assert.match(sitemap, /preparer-sortie-longue-velo/);
+});
+
 test("Gemini status explains a missing environment key without hiding the cause", async () => {
   const app = harness();
   const user = await login(app, "gemini-status@example.test");
