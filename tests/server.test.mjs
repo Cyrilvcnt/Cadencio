@@ -49,6 +49,10 @@ test("the account screen only offers secure email links and uses the new logo", 
   assert.doesNotMatch(onboardingPractice + profilePractice, /urbain|loisir|polyvalent/i);
   assert.match(html, /<option value="210">3 h et plus<\/option>/);
   assert.match(html, /<option value="75">1 h 15<\/option>/);
+  const adPlacements = [...html.matchAll(/data-ad-placement="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(adPlacements, ["dashboard", "programme", "progression", "activites", "calendrier"]);
+  assert.doesNotMatch(html, /data-ad-placement="(?:profil|builder|premium)"/);
+  assert.match(client, /function renderPageAdvertisement\(page\)/);
 });
 
 test("the public homepage exposes the AdSense ownership tag", async () => {

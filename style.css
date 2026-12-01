@@ -225,6 +225,9 @@ svg { display: block; width: 21px; height: 21px; fill: none; stroke: currentColo
 .ad-banner > div { flex: 1 1 180px; }
 .ad-tag { border: 1px solid #b99e65; border-radius: 6px; padding: .15rem .4rem; font-size: .82rem; font-weight: 800; }
 .adsense-ad { width: 100%; min-height: 90px; overflow: hidden; background: rgba(255,255,255,.55); border-radius: 9px; }
+.secondary-ad-banner { min-height: 116px; margin-block: .15rem; background: #f4f7fb; border: 1px solid var(--line); }
+.secondary-ad-banner .ad-tag { color: #53677f; border-color: #b7c4d2; background: #fff; }
+.secondary-ad-banner .adsense-ad { min-height: 90px; background: #fff; }
 #ad-placeholder p, #sponsor-ad p { margin: .2rem 0 0; color: #675b45; }
 #sponsor-link { display: inline-flex; margin-top: .35rem; font-weight: 800; color: #2149a8; }
 
@@ -789,7 +792,8 @@ h1, h2, h3, .stat-value, #timer-clock { font-variant-numeric: lining-nums; }
 #archive-entries details { padding-block: .43rem; border-bottom: 1px solid var(--line); }
 #archive-entries details details { border: 0; margin-left: .6rem; }
 #archive-entries p, #archive-entries ul { margin: .35rem 0 .1rem; color: var(--muted); }
-#page-programme.page.active { grid-template-areas: "heading" "overview" "sessions" "coach" "availability" "archives" "tips"; }
+#page-programme.page.active { grid-template-areas: "heading" "overview" "advertisement" "sessions" "coach" "availability" "archives" "tips"; }
+#page-programme > [data-ad-placement="programme"] { grid-area: advertisement; }
 #page-programme > #plan-archives { grid-area: archives; }
 #page-programme > #availability-editor { grid-area: availability; }
 #availability-form button { justify-self: start; }
@@ -801,7 +805,7 @@ h1, h2, h3, .stat-value, #timer-clock { font-variant-numeric: lining-nums; }
 .activity-filters.field { display: grid; gap: .29rem; max-width: 570px; width: 100%; }
 #all-goals .goal-card { padding: 1.1rem; background: #fff; }
 @media (min-width: 1160px) {
-  #page-programme.page.active:has(.coach-panel:not([hidden])) { grid-template-areas: "heading heading" "overview overview" "sessions coach" "availability availability" "archives archives" "tips tips"; }
+  #page-programme.page.active:has(.coach-panel:not([hidden])) { grid-template-areas: "heading heading" "overview overview" "advertisement advertisement" "sessions coach" "availability availability" "archives archives" "tips tips"; }
 }
 @media (max-width: 480px) {
   .week-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3rem; }

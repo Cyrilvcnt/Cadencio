@@ -76,7 +76,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
   let coachStatusLoaded = false;
   let sponsor = null;
   let adsense = null;
-  let adsenseLoaded = false;
+  let adsenseScriptPromise = null;
   let importCandidate = null;
 
   function normaliseStoredState(saved) {
@@ -343,6 +343,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     }
     window.scrollTo({top: 0});
     renderPage(page);
+    renderPageAdvertisement(page);
   }
 
   function getAllSessions() {
@@ -550,6 +551,53 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       : `${speed.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km/h`;
   }
 
+  function loadAdsenseScript() {
+    if (adsenseScriptPromise) return adsenseScriptPromise;
+    adsenseScriptPromise = new Promise((resolve, reject) => {
+      const loader = document.createElement("script");
+      loader.async = true;
+      loader.crossOrigin = "anonymous";
+      loader.dataset.cadencioAdsense = "true";
+      loader.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + encodeURIComponent(adsense.client);
+      loader.addEventListener("load", resolve, {once:true});
+      loader.addEventListener("error", reject, {once:true});
+      document.head.append(loader);
+    });
+    return adsenseScriptPromise;
+  }
+
+  function initializeAdsenseZone(container, fallback = null) {
+    if (!container || container.dataset.adsenseState) return;
+    container.dataset.adsenseState = "loading";
+    const advertisement = document.createElement("ins");
+    advertisement.className = "adsbygoogle";
+    advertisement.style.display = "block";
+    advertisement.dataset.adClient = adsense.client;
+    advertisement.dataset.adSlot = adsense.slot;
+    advertisement.dataset.adFormat = "auto";
+    advertisement.dataset.fullWidthResponsive = "true";
+    container.replaceChildren(advertisement);
+    void loadAdsenseScript().then(() => {
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+      container.dataset.adsenseState = "ready";
+    }).catch(() => {
+      container.dataset.adsenseState = "error";
+      container.hidden = true;
+      const secondary = container.closest(".secondary-ad-banner");
+      if (secondary) secondary.hidden = true;
+      if (fallback) fallback.hidden = false;
+    });
+  }
+
+  function renderPageAdvertisement(page) {
+    if (page === "dashboard") return;
+    const banner = document.querySelector(`[data-ad-placement="${page}"]`);
+    if (!banner) return;
+    const eligible = !state.premium && !sponsor && Boolean(adsense);
+    banner.hidden = !eligible;
+    if (eligible) initializeAdsenseZone(banner.querySelector("[data-adsense-zone]"));
+  }
+
   function renderIdentity() {
     const name = state.profile.name || "Ton prénom";
     const initial = (name.trim()[0] || "V").toUpperCase();
@@ -576,36 +624,18 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     const directSponsor = document.getElementById("sponsor-ad");
     const adsenseBox = document.getElementById("adsense-ad");
     const placeholder = document.getElementById("ad-placeholder");
+    const secondaryAds = document.querySelectorAll(".secondary-ad-banner");
     sponsorBanner.hidden = state.premium;
     directSponsor.hidden = !sponsor || state.premium;
     adsenseBox.hidden = Boolean(sponsor) || !adsense || state.premium;
     placeholder.hidden = Boolean(sponsor) || Boolean(adsense) || state.premium;
+    if (state.premium || sponsor || !adsense) secondaryAds.forEach(banner => { banner.hidden = true; });
     if (sponsor && !state.premium) {
       document.getElementById("sponsor-name").textContent = sponsor.name;
       document.getElementById("sponsor-description").textContent = sponsor.description;
       document.getElementById("sponsor-link").href = sponsor.url;
     }
-    if (!sponsor && adsense && !state.premium && !adsenseLoaded) {
-      adsenseLoaded = true;
-      const advertisement = document.createElement("ins");
-      advertisement.className = "adsbygoogle";
-      advertisement.style.display = "block";
-      advertisement.dataset.adClient = adsense.client;
-      advertisement.dataset.adSlot = adsense.slot;
-      advertisement.dataset.adFormat = "auto";
-      advertisement.dataset.fullWidthResponsive = "true";
-      adsenseBox.replaceChildren(advertisement);
-      const loader = document.createElement("script");
-      loader.async = true;
-      loader.crossOrigin = "anonymous";
-      loader.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + encodeURIComponent(adsense.client);
-      loader.addEventListener("load", () => {
-        try { (window.adsbygoogle = window.adsbygoogle || []).push({}); }
-        catch { placeholder.hidden = false; }
-      }, {once: true});
-      loader.addEventListener("error", () => { adsenseBox.hidden = true; placeholder.hidden = false; }, {once: true});
-      document.head.append(loader);
-    }
+    if (!sponsor && adsense && !state.premium) initializeAdsenseZone(adsenseBox, placeholder);
     const checkout = document.getElementById("activate-premium");
     checkout.disabled = billingMode === "off" || state.premium;
     checkout.textContent = state.premium ? "Premium actif" : billingMode === "test"
@@ -1176,6 +1206,8 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
     renderPremiumMetrics();
     premiumWorkspace.render();
     renderProfile();
+    const activePage = document.querySelector(".page.active")?.id.replace("page-", "");
+    if (activePage) renderPageAdvertisement(activePage);
   }
 
   // ---------------------------------------------------------------------------
