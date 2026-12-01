@@ -314,6 +314,41 @@ test("a free account must finish its active cycle before starting another", asyn
   assert.equal((await replacement.json()).data.planArchives.length, 1);
 });
 
+test("editing the sporting profile recalculates future sessions without changing completed ones", async () => {
+  const app = harness();
+  const user = await login(app, "profile-plan@example.test");
+  let current = await account(app, user.cookie);
+  current.data.profile = {...current.data.profile, name:"Lina", onboardingComplete:true, level:"regulier", frequency:2, duration:90};
+  current = await (await app.request("/api/account", {method:"PUT", cookie:user.cookie,
+    body:{revision:current.revision, data:current.data}})).json();
+  current = await (await app.request("/api/plan", {method:"POST", cookie:user.cookie,
+    body:{revision:current.revision, profile:current.data.profile}})).json();
+  const planId = current.data.plan.id;
+  const rides = current.data.plan.weeks.flatMap(week => week.sessions).filter(session => session.kind === "ride");
+  const completedSession = structuredClone(rides[0]);
+  const futureSession = rides[1];
+  current = await (await app.request("/api/calendar", {method:"PATCH", cookie:user.cookie,
+    body:{revision:current.revision, sessionId:futureSession.id, date:current.data.plan.startDate}})).json();
+  current.data.completed = [{id:"profile-done", sessionId:completedSession.id, title:completedSession.title,
+    duration:90, distance:25, date:current.data.plan.startDate + "T12:00:00Z", feeling:"confortable"}];
+  current.data.profile = {...current.data.profile, terrainPreference:"hilly", equipment:["power"],
+    nutritionEnabled:true, sessionPreference:"technique", referenceMinutes:90};
+  const updatedResponse = await app.request("/api/account", {method:"PUT", cookie:user.cookie,
+    body:{revision:current.revision, data:current.data}});
+  assert.equal(updatedResponse.status, 200);
+  const updated = await updatedResponse.json();
+  assert.equal(updated.data.plan.id, planId);
+  const updatedRides = updated.data.plan.weeks.flatMap(week => week.sessions).filter(session => session.kind === "ride");
+  assert.equal(updatedRides.find(session => session.id === completedSession.id).title, completedSession.title);
+  const recalculated = updatedRides.find(session => session.id === futureSession.id);
+  assert.ok(recalculated);
+  assert.match(recalculated.desc, /puissance/i);
+  assert.match(recalculated.nutritionNote, /Ravitaillement activé/i);
+  assert.equal(updated.data.schedule[futureSession.id], current.data.plan.startDate);
+  assert.ok(updated.data.plan.profileUpdatedAt);
+  assert.equal(updated.data.plan.generatedBy, "structured");
+});
+
 test("Stripe sandbox only unlocks a verified subscription for the right account", async () => {
   const secret = "whsec_local_test";
   const app = harness({BILLING_MODE: "test", STRIPE_SECRET_KEY: "sk_test_development", STRIPE_WEBHOOK_SECRET: secret,

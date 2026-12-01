@@ -1815,7 +1815,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
 
     save();
     renderAll();
-    if (await syncAccountData()) toast("Ton profil a été mis à jour.");
+    if (await syncAccountData()) toast(state.plan ? "Ton profil et tes séances futures ont été mis à jour." : "Ton profil a été mis à jour.");
   });
 
   async function openBilling(action) {

@@ -279,8 +279,8 @@ function compactProfile(profile) {
   };
 }
 
-function compactPlan(plan) {
-  return plan.weeks.flatMap(week => week.sessions.filter(session => session.kind === "ride").map(session => ({
+function compactPlan(plan, allowedIds = null) {
+  return plan.weeks.flatMap(week => week.sessions.filter(session => session.kind === "ride" && (!allowedIds || allowedIds.has(session.id))).map(session => ({
     id: session.id, week: week.weekNumber, durationMinutes: session.duration,
     baseTitle: session.title, baseFocus: session.focus
   })));
@@ -312,11 +312,13 @@ function geminiFallback(data, result) {
       message: result?.message || "La personnalisation Gemini sera retentée lors d’un prochain cycle."}}};
 }
 
-export async function personalizeGeneratedPlan(env, data) {
+export async function personalizeGeneratedPlan(env, data, sessionIds = null) {
   if (!data?.plan) throw new HttpError(422, "Le programme de base n’a pas pu être préparé.");
   if (env.LOCAL_PREVIEW && !geminiKey(env)) return geminiFallback(data, {configured: false, message: "Gemini n’est pas configuré dans cet aperçu local."});
   const profile = compactProfile(data.profile);
-  const blueprint = compactPlan(data.plan);
+  const requestedIds = Array.isArray(sessionIds) ? new Set(sessionIds) : null;
+  const blueprint = compactPlan(data.plan, requestedIds);
+  if (!blueprint.length) return data;
   const prompt = `Tu aides Cadencio à personnaliser un programme vélo déjà sécurisé par son moteur de progression. Utilise tous les critères du profil. Ne modifie jamais les identifiants, les durées ou le calendrier. Pour chaque séance, choisis un titre court, un axe précis, un effort de 1 à 10, un repère respiratoire et une consigne de 15 mots maximum. N’invente aucune donnée passée, aucun diagnostic et aucune valeur médicale. Une respiration inhabituelle impose de ralentir ou d’arrêter. Évalue seulement si l’objectif paraît atteignable avec les disponibilités fournies ; Cadencio garde la décision finale. Retourne uniquement un objet JSON avec title, summary, feasibility, feasibilityNote et sessions. Chaque session contient exactement id, title, focus, effort, breathing, cue et nutrition.\n\nPROFIL COMPLET\n${JSON.stringify(profile)}\n\nPROGRAMME SÉCURISÉ\n${JSON.stringify({target:data.plan.target, goalDate:data.plan.goalDate, sessions:blueprint})}`;
   const sessionSchema = {type:"object",properties:{id:{type:"string"},title:{type:"string"},focus:{type:"string"},effort:{type:"integer",minimum:1,maximum:10},breathing:{type:"string",enum:["libre","controlee","soutenue"]},cue:{type:"string"},nutrition:{type:"string"}},required:["id","title","focus","effort","breathing","cue","nutrition"],additionalProperties:false};
   const result = await callGemini(env, {contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.15,maxOutputTokens:6144,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},feasibility:{type:"string",enum:["reachable","uncertain","adjust"]},feasibilityNote:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","feasibility","feasibilityNote","sessions"],additionalProperties:false}}}, 18000);

@@ -261,7 +261,10 @@ async function routeAPI(request, env, url) {
   else if (path === "/api/plan/session") next = updateSessionStatus(row,input,premium);
   else if (path === "/api/plan") next = method === "PATCH" ? reviseAccountTarget(row, input.value, premium)
     : await personalizeGeneratedPlan(env, generateAccountPlan(row, input.profile, premium));
-  else next = updateAccount(row, input.data, premium, url.searchParams.get("restaurer") === "1");
+  else {
+    next = updateAccount(row, input.data, premium, url.searchParams.get("restaurer") === "1");
+    if (next.profileUpdatedSessionIds?.length) next = await personalizeGeneratedPlan(env, next, next.profileUpdatedSessionIds);
+  }
   const update = accountUpdateStatement(env.DB, row, next);
   const campaign = path === "/api/account" && next.profile.onboardingComplete
     ? campaignFields(input.campaign?.source, input.campaign?.campaign) : null;

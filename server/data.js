@@ -223,6 +223,65 @@ export function decodeAccount(row, premium = false, now = new Date()) {
   };
 }
 
+const planningProfileFields = [
+  "discipline", "level", "frequency", "duration", "ridingPlace", "availability",
+  "terrainPreference", "intensityPreference", "equipment", "nutritionEnabled",
+  "sessionPreference", "weeklyVolume", "generalGoal", "referenceMinutes",
+  "referenceDistance", "referenceSpeed"
+];
+
+function planningProfileChanged(previous, next) {
+  return planningProfileFields.some(field => JSON.stringify(previous[field] ?? null) !== JSON.stringify(next[field] ?? null));
+}
+
+function adaptPlanToProfile(plan, profile, completed, schedule, now) {
+  const today = parisDate(now);
+  if (!plan?.startDate || !plan.weeks?.some(week => !week.endDate || week.endDate >= today)) return {plan, updatedIds:[], changed:false};
+  const settings = {...(plan.settings || {}), ...profile,
+    goalMode:plan.target ? "target" : "progress", targetType:plan.target?.type || profile.targetType,
+    targetValue:plan.target?.value ?? null, timelineMode:plan.goalDate ? "date" : "weeks",
+    deadlineDate:plan.goalDate || "", planWeeks:plan.weeks.length};
+  let basis;
+  try { basis = createProgram(settings, completed, new Date(plan.startDate + "T12:00:00Z")); }
+  catch { return {plan, updatedIds:[], changed:false}; }
+  const done = new Set(completed.map(activity => activity.sessionId).filter(Boolean));
+  const missed = new Set(plan.missed || []);
+  const fixed = (session, week) => week.endDate < today || done.has(session.id) || missed.has(session.id)
+    || Boolean(schedule[session.id] && schedule[session.id] < today);
+  const updatedIds = [];
+  const weeks = plan.weeks.map((week, index) => {
+    if (week.endDate < today) return week;
+    const oldRides = week.sessions.filter(session => session.kind === "ride");
+    const fixedRides = oldRides.filter(session => fixed(session, week));
+    const adaptable = oldRides.filter(session => !fixed(session, week));
+    const basisWeek = basis.weeks[index];
+    const freshRides = (basisWeek?.sessions || []).filter(session => session.kind === "ride").slice(fixedRides.length);
+    const replacements = freshRides.map((session, replacementIndex) => {
+      const id = adaptable[replacementIndex]?.id || session.id;
+      updatedIds.push(id);
+      return {...session, id, planId:plan.id, weekNumber:week.weekNumber, original:undefined, adjustment:undefined};
+    });
+    let replacementIndex = 0;
+    const sessions = [];
+    for (const session of week.sessions) {
+      if (session.kind !== "ride") continue;
+      if (fixed(session, week)) sessions.push(session);
+      else if (replacements[replacementIndex]) sessions.push(replacements[replacementIndex++]);
+    }
+    sessions.push(...replacements.slice(replacementIndex));
+    sessions.push(...(basisWeek?.sessions || []).filter(session => session.kind === "recovery")
+      .map(session => ({...session, planId:plan.id, weekNumber:week.weekNumber})));
+    sessions.push(...week.sessions.filter(session => session.kind === "event"));
+    return {...week, focus:basisWeek?.focus || week.focus, sessions};
+  });
+  const updated = {...plan, title:basis.title, summary:basis.summary, discipline:profile.discipline,
+    settings:basis.settings, capMinutes:basis.capMinutes, referenceMinutes:basis.referenceMinutes,
+    referenceDistance:basis.referenceDistance, referenceSpeed:basis.referenceSpeed, weeks,
+    generatedBy:"structured", profileUpdatedAt:now.toISOString(),
+    aiPersonalization:{status:"pending", message:"Gemini personnalise les séances recalculées à partir du nouveau profil."}};
+  return {plan:refreshProgram(updated, completed, now, schedule), updatedIds, changed:true};
+}
+
 export function updateAccount(row, submitted, premium, restore = false, now = new Date()) {
   if (!object(submitted)) throw new HttpError(422, "Les données du compte sont illisibles.");
   const previous = decodeAccount(row, premium, now);
@@ -261,7 +320,22 @@ export function updateAccount(row, submitted, premium, restore = false, now = ne
   if (plan && submitted.plan?.id === plan.id && typeof submitted.plan.goalDayCompleted === "boolean") {
     plan.goalDayCompleted = submitted.plan.goalDayCompleted;
   }
-  return {profile, completed, goals, plan: refreshProgram(plan, completed, now,schedule), planArchives, schedule, freePlanUsed, premium};
+  const adaptation = !restore && plan && planningProfileChanged(previous.profile, profile)
+    ? adaptPlanToProfile(plan, profile, completed, schedule, now) : {plan, updatedIds:[], changed:false};
+  plan = adaptation.plan;
+  if (adaptation.changed) {
+    schedule = cleanedSchedule(plan, schedule);
+    plan.missed = validSessionIds(plan, plan.missed).filter(id => !sessionIds.includes(id));
+    plan.moved = validSessionIds(plan, plan.moved);
+    const total = plan.weeks.flatMap(week => week.sessions).filter(session => session.kind === "ride").length;
+    for (const goal of goals) if (goal.source === "program" && goal.planId === plan.id) {
+      goal.title = plan.title;
+      if (goal.type === "activities") goal.targetValue = total;
+    }
+  }
+  const next = {profile, completed, goals, plan: refreshProgram(plan, completed, now,schedule), planArchives, schedule, freePlanUsed, premium};
+  if (adaptation.updatedIds.length) Object.defineProperty(next, "profileUpdatedSessionIds", {value:adaptation.updatedIds});
+  return next;
 }
 
 function completedCycle(data, now) {
