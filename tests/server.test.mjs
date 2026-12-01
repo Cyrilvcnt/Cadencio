@@ -51,6 +51,11 @@ test("the account screen only offers secure email links and uses the new logo", 
   assert.match(html, /<option value="75">1 h 15<\/option>/);
 });
 
+test("the public homepage exposes the AdSense ownership tag", async () => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /<meta name="google-adsense-account" content="ca-pub-6925775162095349">/);
+});
+
 test("Gemini status explains a missing environment key without hiding the cause", async () => {
   const app = harness();
   const user = await login(app, "gemini-status@example.test");
