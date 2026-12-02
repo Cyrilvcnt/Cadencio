@@ -124,21 +124,33 @@ function clockMinutes(raw) {
   return number(raw, 0, 360, 0);
 }
 
+function clockSeconds(raw) {
+  const value = number(raw, 0, 21600, 0);
+  return Math.round(value);
+}
+
 function legacySession(raw, planId, weekNumber, index, allowOriginal = true) {
   const item = object(raw) ? raw : {};
   const segments = Array.isArray(item.segments) ? item.segments.slice(0, 6).map(rawSegment => {
     const part = Array.isArray(rawSegment)
       ? {name: rawSegment[0], minutes: Number.parseInt(rawSegment[1], 10), instruction: rawSegment[2]} : rawSegment || {};
     return {role: text(part.role, 20), name: text(part.name, 90), minutes: clockMinutes(part.minutes),
-      instruction: text(part.instruction, 600), blocks: Array.isArray(part.blocks) ? part.blocks.slice(0, 72).map(block => ({
-        minutes: clockMinutes(block?.minutes), title: text(block?.title, 120), detail: text(block?.detail, 450)
-      })) : []};
+      instruction: text(part.instruction, 600), blocks: Array.isArray(part.blocks) ? part.blocks.slice(0, 72).map(block => {
+        const seconds = clockSeconds(block?.seconds) || clockSeconds(clockMinutes(block?.minutes) * 60);
+        const repetitions=Math.round(number(block?.repetitions,1,20,1)), recoverySeconds=clockSeconds(block?.recoverySeconds);
+        const recoveries=recoverySeconds ? repetitions-(block?.recoveryAfterLast === true ? 0 : 1) : 0;
+        return {seconds, minutes:(seconds*repetitions + recoverySeconds*Math.max(0,recoveries))/60, title:text(block?.title,120), detail:text(block?.detail,450), effort:text(block?.effort,24),
+          repetitions, recoverySeconds,
+          recoveryTitle:text(block?.recoveryTitle,90), recoveryDetail:text(block?.recoveryDetail,450), recoveryEffort:text(block?.recoveryEffort,24),
+          recoveryAfterLast:block?.recoveryAfterLast === true};
+      }) : []};
   }) : [];
   return {
     id: text(item.id, 120) || planId + "-w" + weekNumber + "-s" + (index + 1), planId, weekNumber,
     ...(allowOriginal && object(item.original) ? {original:legacySession(item.original,planId,weekNumber,index,false),adjustment:text(item.adjustment,32)} : {}),
     date:dateOnly(item.date), kind: choice(item.kind, ["ride", "recovery", "event"], "ride"), duration: clockMinutes(item.duration),
     day: text(item.day, 50), title: text(item.title, 90) || "Sortie vélo", short: text(item.short, 180),
+    formatId:text(item.formatId,40), mainSummary:text(item.mainSummary,240),
     focus: text(item.focus, 270), intensity: text(item.intensity, 100), desc: text(item.desc, 600),
     goalNote: text(item.goalNote, 600), nutritionNote: text(item.nutritionNote, 350), segments
   };

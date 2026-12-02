@@ -44,19 +44,150 @@ function getMaximumRideDuration(level) {
   return limits[level] || 90;
 }
 
-function sessionType(focus, week, index, preference = "varied", progression = "balanced") {
-  if (preference === "technique" && index === 1) return 1;
-  if (preference === "endurance" && index !== 1) return 0;
-  if (preference === "short" && index === 1 && week > 1) return 2;
-  if (progression === "dynamic" && index === 1 && week > 1) return 2;
-  if (progression === "progressive" && index === 1 && week < 5) return week % 2 ? 0 : 1;
-  const patterns = {
-    regularity: [0, 3, 1, 3],
-    technique: [1, 0, 1, 3],
-    endurance: [0, week > 2 && week % 2 === 1 ? 2 : 1, 3, 0],
-    balanced: [0, 1 + (week % 2), 3, 0]
+export const WORKOUT_FORMAT_IDS = [
+  "endurance-regular", "endurance-progressive", "cadence-fast", "cadence-alternating",
+  "technique-flat", "tempo", "pyramid", "sustained-alternating", "climbs", "accelerations",
+  "sprints", "short-intervals", "long-intervals", "fartlek", "long-targeted", "active-recovery"
+];
+
+export const WORKOUT_CATALOG_PROMPT = `
+CATALOGUE DES 16 FORMATS DE BLOC PRINCIPAL
+1 endurance-regular : 25 min à 3–4/10, conversation facile et allure régulière.
+2 endurance-progressive : 3 × 8 min, successivement à 3, 4 puis 5/10.
+3 cadence-fast : 6 × 30 s de pédalage rapide et souple, 90 s faciles entre les répétitions.
+4 cadence-alternating : 4 × (2 min à cadence naturelle + 1 min plus rapide), à 3–4/10.
+5 technique-flat : 4 × 3 min faciles, épaules, mains, bassin puis régularité du pédalage.
+6 tempo : 2 × 8 min à 6/10, 4 min faciles entre les deux.
+7 pyramid : 1, 2, 3, 2 puis 1 min à 6–7/10, 2 min faciles entre les efforts.
+8 sustained-alternating : 2 × 6 min alternant 2 min à 6/10 et 1 min à 7/10, 4 min faciles entre les séries.
+9 climbs : 3 × 3 min en montée à 6/10, au moins 3 min faciles entre les montées.
+10 accelerations : 5 × 15 s d’accélération progressive à 7/10, 2 min faciles entre les efforts.
+11 sprints : cycliste entraîné seulement, 4 × 8 s à 8–9/10, 3 min très faciles entre les sprints.
+12 short-intervals : cycliste habitué seulement, 2 séries de 5 × (30 s à 8/10 + 30 s faciles), 4 min entre les séries.
+13 long-intervals : cycliste entraîné seulement, 3 × 3 min à 8/10, 3 min faciles entre les efforts.
+14 fartlek : dans 20 min d’endurance, 4 × 45 s à 6/10 espacées d’au moins 3 min faciles.
+15 long-targeted : dans une sortie déjà habituelle, 2 × 8 min à 5/10 séparées par 5 min faciles.
+16 active-recovery : 20 à 30 min à 2/10 sur terrain facile.`;
+
+const blockSeconds = block => {
+  const repetitions = Math.max(1, Math.round(Number(block.repetitions) || 1));
+  const recoveries = block.recoverySeconds ? repetitions - (block.recoveryAfterLast === true ? 0 : 1) : 0;
+  return repetitions * Number(block.seconds || 0) + Math.max(0, recoveries) * Number(block.recoverySeconds || 0);
+};
+
+function continuousBlock(seconds, title, detail, effort) {
+  return {seconds, minutes: seconds / 60, title, detail, effort, repetitions:1, recoverySeconds:0, recoveryEffort:"", recoveryTitle:"", recoveryDetail:"", recoveryAfterLast:false};
+}
+
+function repeatedBlock({seconds, repetitions, title, detail, effort, recoverySeconds, recoveryTitle="Récupération facile", recoveryDetail="Pédale très facilement avant la répétition suivante.", recoveryEffort="2/10", recoveryAfterLast=false}) {
+  const block = {seconds, repetitions, title, detail, effort, recoverySeconds, recoveryTitle, recoveryDetail, recoveryEffort, recoveryAfterLast};
+  return {...block, minutes:blockSeconds(block) / 60};
+}
+
+function completeMain(totalSeconds, blocks, fillerTitle="Endurance facile", fillerEffort="3/10") {
+  const used = blocks.reduce((sum, block) => sum + blockSeconds(block), 0);
+  if (used > totalSeconds) return null;
+  const remaining = totalSeconds - used;
+  return remaining ? [...blocks, continuousBlock(remaining, fillerTitle,
+    "Roule tranquillement et garde une respiration permettant de parler en phrases complètes.", fillerEffort)] : blocks;
+}
+
+export function buildCatalogWorkout(formatId, mainMinutes, profile = {}) {
+  const total = Math.max(60, Math.round(Number(mainMinutes) * 60));
+  const trained = ["regulier", "tres_regulier"].includes(profile.level);
+  let format = WORKOUT_FORMAT_IDS.includes(formatId) ? formatId : "endurance-regular";
+  if (!trained && ["sprints", "short-intervals", "long-intervals"].includes(format)) format = "cadence-fast";
+  if (profile.ridingPlace === "indoor" && format === "climbs") format = "sustained-alternating";
+  const formats = {
+    "endurance-regular": () => ({title:"Endurance régulière",short:"Construire une base confortable",focus:"Tenir une allure facile et stable",description:"Une sortie régulière pour développer l’endurance sans accumuler de fatigue.",mainName:"Endurance facile",mainSummary:`${Math.round(total / 60)} min régulières · effort 3 à 4/10`,overall:"Facile · 3 à 4/10",instruction:"Roule à une allure où tu peux discuter. Garde un effort régulier quand la route monte légèrement.",blocks:[continuousBlock(total,"Allure régulière","Tu dois pouvoir parler en phrases complètes. Garde une marge confortable.","3 à 4/10")]}),
+    "endurance-progressive": () => {
+      const a = Math.floor(total / 3), b = Math.floor((total - a) / 2), c = total - a - b;
+      return {title:"Endurance progressive",short:"Faire évoluer l’allure sans à-coup",focus:"Terminer un peu plus soutenu tout en gardant le contrôle",description:"Trois paliers d’endurance pour apprendre à doser l’allure.",mainName:"Trois paliers progressifs",mainSummary:`${Math.round(a/60)} + ${Math.round(b/60)} + ${Math.round(c/60)} min · efforts 3, 4 puis 5/10`,overall:"Progressive · 3 à 5/10",instruction:"Accélère légèrement au début de chaque bloc. Termine en gardant la maîtrise de ton allure.",blocks:[continuousBlock(a,"Premier palier","Allure facile, conversation normale.","3/10"),continuousBlock(b,"Deuxième palier","Augmente légèrement l’allure sans forcer.","4/10"),continuousBlock(c,"Troisième palier","Effort soutenu mais contrôlé, puis ralentis si nécessaire.","5/10")]};
+    },
+    "cadence-fast": () => {
+      const repetitions = total >= 900 ? 6 : 4;
+      const core = repeatedBlock({seconds:30,repetitions,title:"Pédalage rapide et souple",detail:"Choisis un petit braquet et garde le bassin stable. L’objectif est de tourner les jambes plus vite.",effort:"4/10",recoverySeconds:90,recoveryTitle:"Très facile",recoveryEffort:"2/10"});
+      return {title:"Vélocité",short:"Tourner les jambes plus vite sans forcer",focus:"Améliorer la cadence et la fluidité du pédalage",description:"Des accélérations de cadence à faible résistance, accessibles sans chercher la vitesse.",mainName:"Répétitions de vélocité",mainSummary:`${repetitions} × 30 s de pédalage rapide · 1 min 30 faciles entre les efforts`,overall:"Technique · 2 à 4/10",instruction:"La cadence augmente, mais la respiration reste facile et le bassin stable.",blocks:completeMain(total,[core])};
+    },
+    "cadence-alternating": () => {
+      const repetitions = Math.max(2, Math.min(4, Math.floor(total / 180)));
+      const core = repeatedBlock({seconds:180,repetitions,title:"Cadence naturelle puis plus rapide",detail:"Roule 2 min à cadence naturelle puis 1 min un peu plus vite, avec un souffle similaire.",effort:"3 à 4/10",recoverySeconds:0});
+      return {title:"Alternance de cadence",short:"Changer de rythme sans changer d’effort",focus:"Faire varier la cadence avec un pédalage toujours contrôlé",description:"Des changements de braquet pour faire varier la cadence sans transformer la séance en fractionné.",mainName:"Alternances de cadence",mainSummary:`${repetitions} × (2 min naturelles + 1 min plus rapides) · effort 3 à 4/10`,overall:"Facile variée · 3 à 4/10",instruction:"Change de braquet pour faire varier la cadence tout en gardant un souffle similaire.",blocks:completeMain(total,[core])};
+    },
+    "technique-flat": () => {
+      const labels = [["Épaules relâchées","Laisse les épaules basses et le haut du corps calme."],["Mains souples","Tiens le cintre sans le serrer."],["Bassin stable","Garde le bassin stable pendant le pédalage."],["Pédalage régulier","Cherche un geste continu et silencieux."]];
+      const step = Math.floor(total / labels.length), blocks = labels.map(([title,detail],index)=>continuousBlock(index === labels.length-1 ? total-step*3 : step,title,detail,"3/10"));
+      return {title:"Technique en terrain facile",short:"Rendre le pédalage plus relâché",focus:"Travailler quatre repères techniques à allure facile",description:"Chaque partie garde une allure facile avec un point d’attention différent.",mainName:"Quatre repères techniques",mainSummary:"4 blocs techniques · épaules, mains, bassin et régularité",overall:"Technique · 3/10",instruction:"Reste à allure facile et concentre-toi sur un seul repère à la fois.",blocks};
+    },
+    tempo: () => {
+      const work = total >= 1200 ? 480 : Math.max(180, Math.floor((total-180)/2));
+      const recovery = Math.min(240, Math.max(120,total-work*2));
+      const core = repeatedBlock({seconds:work,repetitions:2,title:"Tempo régulier",detail:"Trouve dès la première minute une allure soutenue que tu peux garder jusqu’à la fin du bloc.",effort:"6/10",recoverySeconds:recovery,recoveryTitle:"Facile",recoveryEffort:"2/10"});
+      return {title:"Tempo régulier",short:"Tenir une allure soutenue et maîtrisée",focus:"Stabiliser un effort soutenu sans finir épuisé",description:"Deux blocs réguliers séparés par une récupération complète.",mainName:"Deux blocs tempo",mainSummary:`2 × ${Math.round(work/60)} min à 6/10 · ${Math.round(recovery/60)} min faciles entre les deux`,overall:"Soutenue · 2 à 6/10",instruction:"Dose le premier bloc pour terminer le second avec la même qualité.",blocks:completeMain(total,[core])};
+    },
+    pyramid: () => {
+      const efforts=[60,120,180,120,60], recovery=120, used=efforts.reduce((a,b)=>a+b,0)+recovery*4;
+      if (used>total) return null;
+      const blocks=[]; efforts.forEach((seconds,index)=>{blocks.push(continuousBlock(seconds,`Effort ${index+1}/5`,`Dose l’allure pour garder la même qualité jusqu’au dernier effort.`,"6 à 7/10")); if(index<4) blocks.push(continuousBlock(recovery,"Récupération facile","Pédale très tranquillement avant le prochain effort.","2/10"));});
+      return {title:"Pyramide d’allure",short:"Faire varier la durée des efforts",focus:"Doser une suite de 1, 2, 3, 2 puis 1 minute",description:"Une pyramide progressive avec récupération identique entre les efforts.",mainName:"Pyramide 1-2-3-2-1",mainSummary:"1, 2, 3, 2 puis 1 min à 6–7/10 · 2 min faciles",overall:"Variable · 2 à 7/10",instruction:"Dose le premier effort pour finir le dernier avec la même qualité.",blocks:completeMain(total,blocks)};
+    },
+    "sustained-alternating": () => {
+      const work=360,recovery=240; if(work*2+recovery>total) return null;
+      const core=repeatedBlock({seconds:work,repetitions:2,title:"Alternances soutenues",detail:"Alterne 2 min à 6/10 et 1 min à 7/10, deux fois dans chaque bloc.",effort:"6 à 7/10",recoverySeconds:recovery,recoveryTitle:"Facile",recoveryEffort:"2/10"});
+      return {title:"Alternances soutenues",short:"Changer d’allure dans un effort continu",focus:"Enchaîner des paliers soutenus sans accélération brutale",description:"Deux séries où l’allure évolue toutes les une à deux minutes.",mainName:"Deux séries d’alternances",mainSummary:"2 × 6 min en alternant 2 min à 6/10 et 1 min à 7/10 · 4 min faciles",overall:"Variable · 2 à 7/10",instruction:"À chaque changement, augmente légèrement l’allure. Le pédalage reste continu.",blocks:completeMain(total,[core])};
+    },
+    climbs: () => {
+      const core=repeatedBlock({seconds:180,repetitions:3,title:"Montée régulière",detail:"Choisis une pente régulière, reste assis et utilise un braquet qui garde le pédalage souple.",effort:"6/10",recoverySeconds:180,recoveryTitle:"Très facile",recoveryEffort:"2/10"});
+      return {title:"Côtes régulières",short:"Monter sans s’emballer",focus:"Garder un effort maîtrisé dans trois montées",description:"Des montées régulières avec une vraie récupération entre chacune.",mainName:"Trois montées régulières",mainSummary:"3 × 3 min en montée à 6/10 · au moins 3 min faciles",overall:"Côtes · 2 à 6/10",instruction:"Adapte le parcours si la descente ne laisse pas assez de temps de récupération.",blocks:completeMain(total,[core])};
+    },
+    accelerations: () => {
+      const repetitions=total>=720?5:4,core=repeatedBlock({seconds:15,repetitions,title:"Relance progressive",detail:"Pars déjà en mouvement et monte progressivement en vitesse, sans départ brutal.",effort:"7/10",recoverySeconds:120,recoveryTitle:"Très facile",recoveryEffort:"2/10"});
+      return {title:"Relances contrôlées",short:"Accélérer brièvement en gardant le contrôle",focus:"Répéter des accélérations progressives de qualité",description:"Des accélérations courtes, espacées par une récupération facile.",mainName:"Relances courtes",mainSummary:`${repetitions} × 15 s progressives à 7/10 · 2 min faciles entre les efforts`,overall:"Variable · 2 à 7/10",instruction:"Place les relances sur un segment dégagé et adapté. Arrête les efforts si le contrôle se dégrade.",blocks:completeMain(total,[core])};
+    },
+    sprints: () => {
+      const repetitions=total>=720?4:3,core=repeatedBlock({seconds:8,repetitions,title:"Accélération rapide",detail:"Accélère sur un segment dégagé. Reste propre techniquement et termine si la qualité baisse.",effort:"8 à 9/10",recoverySeconds:180,recoveryTitle:"Très facile",recoveryDetail:"Pédale sans forcer pendant toute la récupération.",recoveryEffort:"2/10"});
+      return {title:"Relances courtes",short:"Produire quelques accélérations très brèves",focus:"Garder de la qualité sur des sprints courts et espacés",description:"Quelques accélérations très courtes, réservées à un cycliste entraîné, avec récupération complète.",mainName:"Sprints courts",mainSummary:`${repetitions} × 8 s rapides à 8–9/10 · 3 min très faciles entre les efforts`,overall:"Variable · 2 à 9/10",instruction:"Effectue chaque accélération sur un segment dégagé. Si tu perds en qualité ou en contrôle, roule facilement.",blocks:completeMain(total,[core])};
+    },
+    "short-intervals": () => {
+      const series=()=>repeatedBlock({seconds:30,repetitions:5,title:"Intervalle court",detail:"Dose la première répétition pour tenir la cinquième avec une allure similaire.",effort:"8/10",recoverySeconds:30,recoveryTitle:"Facile",recoveryEffort:"2/10",recoveryAfterLast:true});
+      const blocks=[series(),continuousBlock(240,"Récupération entre les séries","Pédale très facilement avant la seconde série.","2/10"),series()];
+      return {title:"Intervalles courts",short:"Répéter des efforts brefs et réguliers",focus:"Tenir deux séries de cinq efforts identiques",description:"Deux séries structurées pour un cycliste déjà habitué au fractionné.",mainName:"Deux séries de 30/30",mainSummary:"2 séries de 5 × (30 s à 8/10 + 30 s faciles) · 4 min entre les séries",overall:"Intense · 2 à 8/10",instruction:"Vise cinq efforts réguliers par série. La première répétition ne doit pas être la plus rapide.",blocks:completeMain(total,blocks)};
+    },
+    "long-intervals": () => {
+      const core=repeatedBlock({seconds:180,repetitions:3,title:"Intervalle long",detail:"Pars à une allure que tu peux soutenir pendant les trois minutes.",effort:"8/10",recoverySeconds:180,recoveryTitle:"Facile",recoveryEffort:"2/10"});
+      return {title:"Intervalles longs",short:"Tenir trois efforts exigeants mais réguliers",focus:"Répéter un effort de trois minutes sans baisse de qualité",description:"Trois efforts structurés pour un cycliste entraîné.",mainName:"Trois intervalles longs",mainSummary:"3 × 3 min à 8/10 · 3 min faciles entre les efforts",overall:"Intense · 2 à 8/10",instruction:"Pars à une allure soutenable pendant trois minutes et garde la même qualité sur les trois efforts.",blocks:completeMain(total,[core])};
+    },
+    fartlek: () => {
+      const core=repeatedBlock({seconds:45,repetitions:4,title:"Accélération contrôlée",detail:"Choisis où placer l’accélération selon le terrain, puis reviens à une allure tranquille.",effort:"6/10",recoverySeconds:180,recoveryTitle:"Endurance facile",recoveryEffort:"3/10"});
+      return {title:"Jeu d’allures",short:"Placer quelques accélérations dans l’endurance",focus:"Changer brièvement d’allure selon le terrain",description:"Une endurance facile ponctuée de quatre accélérations contrôlées.",mainName:"Endurance avec accélérations",mainSummary:"4 × 45 s à 6/10 · au moins 3 min faciles entre les accélérations",overall:"Variable · 3 à 6/10",instruction:"Choisis les emplacements selon le terrain. Le reste du temps, roule tranquillement.",blocks:completeMain(total,[core])};
+    },
+    "long-targeted": () => {
+      const core=repeatedBlock({seconds:480,repetitions:2,title:"Allure ciblée",detail:"Tiens une allure régulière et contrôlée, sans chercher à accélérer dans la deuxième moitié.",effort:"5/10",recoverySeconds:300,recoveryTitle:"Facile",recoveryEffort:"2 à 3/10"});
+      return {title:"Sortie longue avec bloc ciblé",short:"Insérer une allure ciblée dans l’endurance",focus:"Tenir deux blocs réguliers au milieu d’une sortie facile",description:"Le reste de la sortie reste en endurance confortable.",mainName:"Deux blocs ciblés",mainSummary:"2 × 8 min à 5/10 · 5 min faciles entre les blocs",overall:"Endurance variée · 2 à 5/10",instruction:"Garde le reste de la sortie en endurance et n’ajoute pas d’effort si cette durée n’est pas encore habituelle.",blocks:completeMain(total,[core])};
+    },
+    "active-recovery": () => ({title:"Récupération active",short:"Faire tourner les jambes sans fatigue",focus:"Pédaler légèrement du début à la fin",description:"Une sortie très facile sur un terrain simple, utile après une période exigeante.",mainName:"Pédalage très facile",mainSummary:`${Math.round(total/60)} min très faciles · effort 2/10`,overall:"Très facile · 2/10",instruction:"Pédale légèrement du début à la fin. Termine avec plus d’énergie qu’au départ.",blocks:[continuousBlock(total,"Récupération active","Petit braquet, respiration calme et aucune recherche de vitesse.","2/10")]})
   };
-  return patterns[focus][index];
+  let result = formats[format]?.();
+  if (!result?.blocks) { format="endurance-regular"; result=formats[format](); }
+  return {...result, formatId:format};
+}
+
+function sessionFormat(profile, capacity, week, index, rideSlots, mainMinutes) {
+  const preference = profile.sessionPreference || "varied";
+  const trained = ["regulier", "tres_regulier"].includes(profile.level);
+  const goal = `${profile.targetDescription || ""} ${profile.generalGoal || profile.goal || ""}`.toLocaleLowerCase("fr-FR");
+  if (preference === "endurance") return ["endurance-regular","endurance-progressive","long-targeted","active-recovery"][(week + index - 1) % 4];
+  if (preference === "technique") return ["cadence-fast","technique-flat","cadence-alternating","endurance-regular"][(week + index - 1) % 4];
+  if (preference === "short") return trained ? ["accelerations","tempo","cadence-fast","fartlek"][(week + index - 1) % 4] : ["cadence-fast","cadence-alternating","technique-flat","endurance-progressive"][(week + index - 1) % 4];
+  if (week % 4 === 0 && index === Math.max(0, rideSlots - 1)) return "active-recovery";
+  if (trained && /relance|sprint|vitesse|explosi/.test(goal) && index === 1 && week % 2 === 1) return mainMinutes >= 12 ? "sprints" : "accelerations";
+  const beginner = ["debutant","occasionnel"].includes(profile.level);
+  const patterns = beginner
+    ? [["endurance-regular","cadence-fast","technique-flat","active-recovery"],["endurance-progressive","cadence-alternating","endurance-regular","technique-flat"],["endurance-regular","fartlek","cadence-fast","active-recovery"]]
+    : [["endurance-regular","tempo","cadence-fast","active-recovery"],["endurance-progressive","accelerations","technique-flat","endurance-regular"],["long-targeted","pyramid","cadence-alternating","active-recovery"],["endurance-regular","sustained-alternating","fartlek","active-recovery"]];
+  const format = patterns[(week - 1) % patterns.length][index % 4];
+  if (capacity.focus === "endurance" && rideSlots === 1) return ["endurance-regular","cadence-alternating",mainMinutes >= 21 ? "long-targeted" : "endurance-progressive","active-recovery"][(week - 1) % 4];
+  return format;
 }
 
 function terrainCue(profile) {
@@ -130,88 +261,16 @@ function buildBasePlan(profile, capacity) {
         continue;
       }
 
-      const rideTypes = [
-        {
-          title: "Endurance régulière",
-          short: "Construire une base confortable",
-          focus: "Tenir une allure facile et stable",
-          description: "Une sortie régulière sur un parcours simple, avec une intensité facile à contrôler.",
-          mainName: "Endurance facile",
-          mainInstruction: "Cible : 3/10 sur l'échelle d'effort. Tu dois pouvoir parler en phrases complètes sans être essoufflé. Garde une allure stable ; ralentis dès que parler devient difficile."
-        },
-        {
-          title: "Coordination du pédalage",
-          short: "Travailler la fluidité du geste",
-          focus: "Pédaler de façon souple et relâchée",
-          description: "Une séance technique sur un terrain facile, pour améliorer la fluidité sans chercher la vitesse.",
-          mainName: "Pédalage fluide",
-          mainInstruction: "Cible : 4/10. Garde les épaules relâchées, les mains souples et un pédalage rond. La respiration reste maîtrisée ; aucune accélération maximale."
-        },
-        {
-          title: "Variations contrôlées",
-          short: "Apprendre à changer de rythme",
-          focus: "Passer d'une allure régulière à une allure facile",
-          description: "Des changements de rythme courts et contrôlés, avec une récupération facile entre chaque passage.",
-          mainName: "Alternances d'allure",
-          mainInstruction: "Pendant les passages dynamiques, vise 5/10 : effort soutenu mais contrôlé, sans sprint. Pendant les récupérations, redescends à 2/10 jusqu'à retrouver une respiration confortable."
-        },
-        {
-          title: "Sortie souple",
-          short: "Rouler librement sans pression",
-          focus: "Conserver de bonnes sensations",
-          description: "Une sortie libre sur un parcours connu et adapté aux conditions du jour.",
-          mainName: "Allure libre facile",
-          mainInstruction: "Cible : 2 à 3/10. Choisis un braquet facile, respire calmement et garde la possibilité de parler en phrases complètes. Aucun objectif de vitesse."
-        }
-      ];
-
-      const rideTypeIndex = sessionType(capacity.focus, weekNumber, index, profile.sessionPreference, profile.intensityPreference);
-      const rideType = rideTypes[rideTypeIndex];
       const rideDuration = Math.max(30, roundToFive(currentDuration - (index === 0 ? 0 : 5)));
       const warmup = rideDuration >= 60 ? 15 : 10;
       const cooldown = 10;
       const mainPart = Math.max(10, rideDuration - warmup - cooldown);
+      const requestedFormat = sessionFormat(profile, capacity, weekNumber, index, Math.min(rideSlots, slotsInWeek), mainPart);
+      const rideType = buildCatalogWorkout(requestedFormat, mainPart, profile);
       const warmupBlocks = [
-        { minutes: 5, title: "5 min très faciles · effort 2/10", detail: "Pédale sans forcer. Respiration calme et conversation facile." },
-        { minutes: warmup - 5, title: `${warmup - 5} min faciles · effort 3/10`, detail: "Augmente très progressivement le rythme, sans accélération brusque." }
+        { seconds: 300, minutes: 5, effort:"2/10", title: "Très facile", detail: "Pédale sans forcer. Respiration calme et conversation facile." },
+        { seconds: (warmup - 5) * 60, minutes: warmup - 5, effort:"3/10", title: "Facile et progressif", detail: "Augmente très progressivement le rythme, sans accélération brusque." }
       ];
-      let blocks = [];
-
-      if (rideTypeIndex === 1) {
-        const rounds = Math.floor(mainPart / 5);
-        for (let round = 0; round < rounds; round += 1) {
-          blocks.push({
-            minutes: 2,
-            title: `Répétition ${round + 1}/${rounds} · 2 min de pédalage fluide`,
-            detail: "Cible : 4/10. Augmente légèrement la fréquence de pédalage sans pousser un gros braquet. Les mouvements restent souples."
-          });
-          blocks.push({
-            minutes: 3,
-            title: "3 min de récupération facile",
-            detail: "Cible : 2/10. Ralentis, relâche les épaules et attends de retrouver une respiration confortable."
-          });
-        }
-      } else if (rideTypeIndex === 2) {
-        const rounds = Math.floor(mainPart / 5);
-        for (let round = 0; round < rounds; round += 1) {
-          blocks.push({
-            minutes: 3,
-            title: `Répétition ${round + 1}/${rounds} · 3 min à allure soutenue contrôlée`,
-            detail: "Cible : 5/10. Tu respires plus fort, mais tu gardes le contrôle et peux encore prononcer une courte phrase. Ne sprinte pas."
-          });
-          blocks.push({
-            minutes: 2,
-            title: "2 min de récupération facile",
-            detail: "Cible : 2/10. Pédale très tranquillement jusqu'à retrouver une respiration plus calme."
-          });
-        }
-      } else {
-        blocks = [{
-          minutes: mainPart,
-          title: `${mainPart} min en continu · ${rideTypeIndex === 0 ? "effort 3/10" : "effort 2 à 3/10"}`,
-          detail: rideType.mainInstruction
-        }];
-      }
 
       sessions.push({
         id: sessionId,
@@ -222,8 +281,10 @@ function buildBasePlan(profile, capacity) {
         title: rideType.title,
         short: rideType.short,
         focus: rideType.focus,
+        formatId: rideType.formatId,
+        mainSummary: rideType.mainSummary,
         duration: rideDuration,
-        intensity: rideTypeIndex === 2 ? "Contrôlée · 5/10 max" : rideTypeIndex === 1 ? "Technique · 4/10" : "Facile · 2 à 3/10",
+        intensity: rideType.overall,
         desc: `${rideType.description} ${terrainCue(profile)} ${equipmentCue(profile)} ${nutritionCue(profile, rideDuration)}`.trim(),
         nutritionNote: nutritionCue(profile, rideDuration),
         goalNote: lighterWeek
@@ -241,8 +302,8 @@ function buildBasePlan(profile, capacity) {
             role: "main",
             name: rideType.mainName,
             minutes: mainPart,
-            instruction: rideType.mainInstruction,
-            blocks
+            instruction: rideType.instruction,
+            blocks: rideType.blocks
           },
           {
             role: "cooldown",
@@ -281,7 +342,7 @@ function buildBasePlan(profile, capacity) {
     title: getObjectiveTitle(profile),
     summary,
     weeks,
-    engineVersion: 2,
+    engineVersion: 3,
     generatedBy: "structured"
   };
 }
@@ -437,13 +498,16 @@ function easySession(base, duration, signal) {
   return {
     ...base, duration, intensity: "Facile · 2 à 3/10",
     title: lighter ? "Endurance allégée" : "Endurance régulière",
+    formatId: lighter ? "active-recovery" : "endurance-regular",
+    mainSummary: `${main} min faciles · effort 2 à 3/10`,
     short: lighter ? "Retrouver des sensations confortables" : "Prolonger doucement l’effort facile",
     focus: "Pédaler à une allure qui laisse parler en phrases complètes",
     desc: lighter ? "Choisis une sortie simple. Si tu es encore fatigué, reporte-la." : "Garde ton allure facile pendant les minutes ajoutées.",
     goalNote: "La durée s’adapte à tes retours. Garde une marge de confort pendant la sortie.",
     segments: [
       {role: "warmup", name: "Échauffement", minutes: warmup, instruction: "Commence très tranquillement et monte progressivement jusqu’à un effort facile."},
-      {role: "main", name: "Endurance facile", minutes: main, instruction: "Reste à 2 ou 3 sur 10. Ralentis si tu ne peux plus parler en phrases complètes."},
+      {role: "main", name: "Endurance facile", minutes: main, instruction: "Reste à 2 ou 3 sur 10. Ralentis si tu ne peux plus parler en phrases complètes.",
+        blocks:[continuousBlock(main*60,"Endurance facile","Reste à une allure qui permet de parler en phrases complètes.","2 à 3/10")]},
       {role: "cooldown", name: "Retour au calme", minutes: cooldown, instruction: "Pédale très facilement, puis termine détendu."}
     ]
   };

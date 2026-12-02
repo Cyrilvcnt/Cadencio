@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {advanceTimer, comparePeriods, exportCalendar, weekStart} from "../premium-model.js";
-import {groupIntervals, renderWorkout, workoutTimeline} from "../workout.js";
+import {groupIntervals, renderWorkout, workoutMainSummary, workoutTimeline} from "../workout.js";
 
 const cycles = Array.from({length: 12}, (_, index) => [
   {title: "Répétition " + (index + 1) + "/12 · 2 min de pédalage fluide", detail: "Cible : 4/10. Garde les mouvements souples.", minutes: 2},
@@ -31,6 +31,22 @@ test("a different exercise keeps its own instruction and order", () => {
   const groups = groupIntervals(mixed);
   const labels = groups.flatMap(group => Array.from({length: group.count}, () => group.steps.map(step => step.detail)).flat());
   assert.deepEqual(labels, mixed.map(block => block.detail));
+});
+
+test("a compact sprint block keeps eight-second efforts and exposes them on the closed card", () => {
+  const session={duration:35,mainSummary:"4 × 8 s rapides · 3 min très faciles entre les efforts",segments:[
+    {role:"warmup",minutes:12,instruction:"Progressif."},
+    {role:"main",minutes:18,blocks:[{title:"Accélération rapide",detail:"Segment dégagé.",seconds:8,minutes:572/60,repetitions:4,effort:"8 à 9/10",recoverySeconds:180,recoveryTitle:"Très facile",recoveryEffort:"2/10",recoveryAfterLast:false},{title:"Endurance facile",detail:"Roule tranquillement.",seconds:508,minutes:508/60,effort:"3/10"}]},
+    {role:"cooldown",minutes:5,instruction:"Très facile."}
+  ]};
+  assert.equal(workoutMainSummary(session),"4 × 8 s rapides · 3 min très faciles entre les efforts");
+  const timeline=workoutTimeline(session);
+  assert.equal(timeline.filter(step=>step.title==="Accélération rapide").length,4);
+  assert.equal(timeline.filter(step=>step.title==="Très facile").length,3);
+  assert.equal(timeline.reduce((sum,step)=>sum+step.seconds,0),35*60);
+  const html=renderWorkout(session);
+  assert.match(html,/8 s/);
+  assert.match(html,/3 min/);
 });
 
 test("timer advances through elapsed phases after a delayed tick", () => {

@@ -1,6 +1,6 @@
 import {HttpError, text} from "./data.js";
 import {rateLimit} from "./auth.js";
-import {refreshProgram} from "../training.js";
+import {buildCatalogWorkout, refreshProgram, WORKOUT_CATALOG_PROMPT, WORKOUT_FORMAT_IDS} from "../training.js";
 
 const stripeVersion = "2025-02-24.acacia";
 const entitled = new Set(["active", "trialing"]);
@@ -260,10 +260,6 @@ function parseGeminiJSON(output) {
   return JSON.parse(value);
 }
 
-const breathingLabels = {
-  libre: "conversation facile", controlee: "phrases courtes", soutenue: "quelques mots"
-};
-
 function compactProfile(profile) {
   return {
     discipline: profile.discipline, experience: profile.level, sessionsPerWeek: profile.frequency,
@@ -282,25 +278,44 @@ function compactProfile(profile) {
 function compactPlan(plan, allowedIds = null) {
   return plan.weeks.flatMap(week => week.sessions.filter(session => session.kind === "ride" && (!allowedIds || allowedIds.has(session.id))).map(session => ({
     id: session.id, week: week.weekNumber, durationMinutes: session.duration,
+    mainDurationSeconds: Math.round((session.segments?.find(segment => segment.role === "main")?.minutes || session.duration) * 60),
+    fallbackFormat: session.formatId || "endurance-regular", fallbackSummary: session.mainSummary || "",
     baseTitle: session.title, baseFocus: session.focus
   })));
 }
 
-function applyGeminiCue(base, suggestion, nutritionEnabled) {
+function prescriptionMatches(workout, prescription) {
+  if (!prescription || typeof prescription !== "object") return false;
+  const block = workout.blocks.find(item => Number(item.repetitions) > 1) || workout.blocks[0];
+  if (!block) return false;
+  const expectedRecovery = Math.round(Number(block.recoverySeconds) || 0);
+  const recoveryMatches = Math.round(Number(prescription.recoverySeconds)) === expectedRecovery
+    && (!expectedRecovery || (Math.round(Number(prescription.recoveryEffort)) === Number(String(block.recoveryEffort || block.effort || "").match(/\d+/)?.[0] || 0)
+      && Boolean(prescription.recoveryAfterLast) === Boolean(block.recoveryAfterLast)));
+  return Math.round(Number(prescription.repetitions)) === Math.round(Number(block.repetitions) || 1)
+    && Math.round(Number(prescription.workSeconds)) === Math.round(Number(block.seconds) || 0)
+    && Math.round(Number(prescription.workEffort)) === Number(String(block.effort || "").match(/\d+/)?.[0] || 0)
+    && recoveryMatches;
+}
+
+function applyGeminiCue(base, suggestion, nutritionEnabled, profile) {
   if (!suggestion || suggestion.id !== base.id) return base;
-  const effort = Math.max(1, Math.min(10, Math.round(Number(suggestion.effort) || 3)));
-  const breathing = breathingLabels[suggestion.breathing] || breathingLabels.libre;
+  const main = base.segments.find(segment => segment.role === "main");
+  const candidate = buildCatalogWorkout(suggestion.formatId, main?.minutes || Math.max(10, base.duration - 20), profile);
+  const workout = prescriptionMatches(candidate, suggestion.prescription)
+    ? candidate : buildCatalogWorkout(base.formatId || "endurance-regular", main?.minutes || Math.max(10, base.duration - 20), profile);
   const cue = programText(suggestion.cue, 220, base.desc);
   const segments = base.segments.map(segment => segment.role === "main"
-    ? {...segment, instruction: `${cue} Repère : effort ${effort}/10, respiration ${breathing}.`}
+    ? {...segment, name:workout.mainName, instruction:`${workout.instruction} ${cue}`.trim(), blocks:workout.blocks}
     : segment);
   return {...base,
     title: programText(suggestion.title, 90, base.title),
     short: programText(suggestion.focus, 180, base.short),
     focus: programText(suggestion.focus, 270, base.focus),
-    intensity: `Effort ${effort}/10 · ${breathing}`,
+    formatId:workout.formatId, mainSummary:workout.mainSummary,
+    intensity:workout.overall,
     desc: cue,
-    goalNote: `Reste au ressenti ${effort}/10. Ralentis si ta respiration devient inhabituelle.`,
+    goalNote:"Suis l’effort indiqué dans chaque bloc. Ralentis si ta respiration devient inhabituelle.",
     nutritionNote: nutritionEnabled ? programText(suggestion.nutrition, 220, base.nutritionNote) : "",
     segments
   };
@@ -319,9 +334,26 @@ export async function personalizeGeneratedPlan(env, data, sessionIds = null) {
   const requestedIds = Array.isArray(sessionIds) ? new Set(sessionIds) : null;
   const blueprint = compactPlan(data.plan, requestedIds);
   if (!blueprint.length) return data;
-  const prompt = `Tu aides Cadencio à personnaliser un programme vélo déjà sécurisé par son moteur de progression. Utilise tous les critères du profil. Ne modifie jamais les identifiants, les durées ou le calendrier. Pour chaque séance, choisis un titre court, un axe précis, un effort de 1 à 10, un repère respiratoire et une consigne de 15 mots maximum. N’invente aucune donnée passée, aucun diagnostic et aucune valeur médicale. Une respiration inhabituelle impose de ralentir ou d’arrêter. Évalue seulement si l’objectif paraît atteignable avec les disponibilités fournies ; Cadencio garde la décision finale. Retourne uniquement un objet JSON avec title, summary, feasibility, feasibilityNote et sessions. Chaque session contient exactement id, title, focus, effort, breathing, cue et nutrition.\n\nPROFIL COMPLET\n${JSON.stringify(profile)}\n\nPROGRAMME SÉCURISÉ\n${JSON.stringify({target:data.plan.target, goalDate:data.plan.goalDate, sessions:blueprint})}`;
-  const sessionSchema = {type:"object",properties:{id:{type:"string"},title:{type:"string"},focus:{type:"string"},effort:{type:"integer",minimum:1,maximum:10},breathing:{type:"string",enum:["libre","controlee","soutenue"]},cue:{type:"string"},nutrition:{type:"string"}},required:["id","title","focus","effort","breathing","cue","nutrition"],additionalProperties:false};
-  const result = await callGemini(env, {contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.15,maxOutputTokens:6144,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},feasibility:{type:"string",enum:["reachable","uncertain","adjust"]},feasibilityNote:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","feasibility","feasibilityNote","sessions"],additionalProperties:false}}}, 18000);
+  const prompt = `Tu génères des programmes de cyclisme personnalisés pour Cadencio. Tiens compte du niveau, de la pratique récente, de l’objectif, de son échéance, du temps disponible, du nombre de sorties et de sessionPreference. Ne modifie jamais les identifiants, les durées ni le calendrier.
+
+Quand sessionPreference vaut varied, fais varier le travail réellement effectué : endurance, technique de pédalage, cadence, tempo, côtes, relances, accélérations courtes, intervalles structurés et sorties longues selon le profil. Deux séances dont seuls le titre et la description changent comptent comme la même séance. Si la personne ne roule qu’une fois par semaine, répartis la variété sur plusieurs semaines.
+
+Chaque séance doit être exécutable sans deviner. Choisis un formatId du catalogue et décris son bloc central dans prescription : action, nombre de répétitions, durée de travail en secondes, effort de travail sur 10, récupération en secondes, effort de récupération et récupération après la dernière répétition ou non. Les valeurs doivent correspondre exactement au format choisi. Un sprint de 8 secondes reste 8 secondes. L’effort global ne remplace jamais les efforts distincts du travail et de la récupération. Explique l’effort en mots pour le cycliste sans capteur ; ne déduis ni watts, ni fréquence cardiaque, ni seuil personnel d’une note sur 10.
+
+Adapte la variété au cycliste. Pour un débutant ou une reprise, varie d’abord cadence, technique, durée et changements d’allure contrôlés. Les formats sprints, short-intervals et long-intervals sont réservés aux profils entraînés. Garde des sorties faciles et de la récupération. Respecte mainDurationSeconds : le moteur Cadencio ajoute l’endurance facile nécessaire pour obtenir exactement la durée annoncée, sans raccourcir la récupération d’un sprint. Consulte le format des séances récentes dans le programme pour éviter une répétition involontaire. En extérieur, place les efforts rapides sur un segment dégagé et adapté. N’invente aucune donnée passée, aucun diagnostic ou garantie. En cas de douleur, malaise ou respiration inhabituelle, demande d’arrêter l’effort et d’en parler à un professionnel de santé.
+
+${WORKOUT_CATALOG_PROMPT}
+
+Retourne uniquement un objet JSON avec title, summary, feasibility, feasibilityNote et sessions. Chaque session contient exactement id, title, focus, formatId, cue, nutrition et prescription.
+
+PROFIL COMPLET
+${JSON.stringify(profile)}
+
+PROGRAMME SÉCURISÉ
+${JSON.stringify({target:data.plan.target, goalDate:data.plan.goalDate, sessions:blueprint})}`;
+  const prescriptionSchema={type:"object",properties:{action:{type:"string"},repetitions:{type:"integer",minimum:1,maximum:20},workSeconds:{type:"integer",minimum:5,maximum:12600},workEffort:{type:"integer",minimum:1,maximum:10},recoverySeconds:{type:"integer",minimum:0,maximum:1800},recoveryEffort:{type:"integer",minimum:1,maximum:10},recoveryAfterLast:{type:"boolean"}},required:["action","repetitions","workSeconds","workEffort","recoverySeconds","recoveryEffort","recoveryAfterLast"],additionalProperties:false};
+  const sessionSchema = {type:"object",properties:{id:{type:"string"},title:{type:"string"},focus:{type:"string"},formatId:{type:"string",enum:WORKOUT_FORMAT_IDS},cue:{type:"string"},nutrition:{type:"string"},prescription:prescriptionSchema},required:["id","title","focus","formatId","cue","nutrition","prescription"],additionalProperties:false};
+  const result = await callGemini(env, {contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:12288,responseMimeType:"application/json",responseJsonSchema:{type:"object",properties:{title:{type:"string"},summary:{type:"string"},feasibility:{type:"string",enum:["reachable","uncertain","adjust"]},feasibilityNote:{type:"string"},sessions:{type:"array",items:sessionSchema}},required:["title","summary","feasibility","feasibilityNote","sessions"],additionalProperties:false}}}, 24000);
   if (!result.ok) return geminiFallback(data, result);
   let generated;
   try { generated = parseGeminiJSON(result.output); }
@@ -338,7 +370,7 @@ export async function personalizeGeneratedPlan(env, data, sessionIds = null) {
       totalSessions:blueprint.length, feasibility:["reachable","uncertain","adjust"].includes(generated.feasibility) ? generated.feasibility : "uncertain",
       feasibilityNote:programText(generated.feasibilityNote, 500)},
     weeks: data.plan.weeks.map(week => ({...week, sessions: week.sessions.map(session => session.kind === "ride"
-      ? applyGeminiCue(session, suggestions.get(session.id), data.profile.nutritionEnabled) : session)}))
+      ? applyGeminiCue(session, suggestions.get(session.id), data.profile.nutritionEnabled, data.profile) : session)}))
   };
   return {...data, plan};
 }
@@ -361,18 +393,23 @@ function fiveMinutes(value, fallback, maximum) {
   return Math.max(30, Math.min(maximum, Math.round(parsed / 5) * 5));
 }
 
-function reviseSessionFromChat(session, change, capMinutes) {
+function reviseSessionFromChat(session, change, capMinutes, profile) {
   let duration = fiveMinutes(change.duration, session.duration, capMinutes);
   const segments = Array.isArray(session.segments) ? session.segments.map(segment => ({...segment})) : [];
   const mainIndex = segments.findIndex(segment => segment.role === "main");
+  let rebuilt = null;
   if (mainIndex >= 0 && duration !== session.duration) {
     const otherMinutes = segments.reduce((sum, segment, index) => sum + (index === mainIndex ? 0 : Number(segment.minutes) || 0), 0);
-    if (duration - otherMinutes >= 5) segments[mainIndex].minutes = duration - otherMinutes;
+    if (duration - otherMinutes >= 5) {
+      segments[mainIndex].minutes = duration - otherMinutes;
+      rebuilt = buildCatalogWorkout(session.formatId || "endurance-regular", segments[mainIndex].minutes, profile);
+      segments[mainIndex] = {...segments[mainIndex], name:rebuilt.mainName, blocks:rebuilt.blocks};
+    }
     else duration = session.duration;
   }
   const cue = text(change.cue, 450) || session.desc;
   if (mainIndex >= 0 && cue) segments[mainIndex].instruction = cue;
-  return {...session, duration, segments,
+  return {...session, duration, segments, ...(rebuilt ? {formatId:rebuilt.formatId, mainSummary:rebuilt.mainSummary} : {}),
     title: text(change.title, 90) || session.title,
     short: text(change.focus, 180) || session.short,
     focus: text(change.focus, 270) || session.focus,
@@ -393,7 +430,7 @@ export function applyCoachPlanChanges(data, changes, allowedIds, now = new Date(
     const change = proposed.get(session.id);
     if (!change || session.kind !== "ride") return session;
     modifiedCount += 1;
-    return reviseSessionFromChat(session, change, capMinutes);
+    return reviseSessionFromChat(session, change, capMinutes, data.profile);
   })}));
   if (!modifiedCount) return {data, modifiedCount:0};
   const plan = refreshProgram({...data.plan, weeks, generatedBy:"gemini", aiConversationModifiedAt:now.toISOString()}, data.completed, now, data.schedule);

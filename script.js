@@ -4,7 +4,7 @@ import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshPro
 import {getCampaign} from "./marketing.js?v=19";
 import {createPremiumWorkspace} from "./premium-ui.js?v=20";
 import {scheduledDate} from "./premium-model.js?v=19";
-import {escapeHtml, renderWorkout} from "./workout.js?v=19";
+import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
 
 (() => {
   const STORAGE_KEY = "cadencio_local_v7";
@@ -895,6 +895,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       const missed = state.plan.missed?.includes(session.id);
       const stateLabel = done ? "Réalisée" : missed ? "Non réalisée" : state.plan.moved?.includes(session.id) ? "Déplacée" : session.adjustment ? "Séance ajustée" : recovery || eventDay ? "" : "Prévue";
       const summary = [role, stateLabel, date ? shortDay(date) : "", !recovery && !eventDay ? session.intensity : ""].filter(Boolean).join(" · ");
+      const mainSummary = !recovery && !eventDay ? workoutMainSummary(session) : "";
       const workout = !recovery && !eventDay ? renderWorkout(session, {showTotal: false}) : "";
       let actions = "";
       if (eventDay) {
@@ -907,7 +908,7 @@ import {escapeHtml, renderWorkout} from "./workout.js?v=19";
       }
       return `<details class="session-card${recovery ? " recovery-card" : ""}${eventDay ? " goal-day-card" : ""}${done ? " completed" : ""}" data-session-id="${escapeHtml(session.id)}" name="programme-sessions"${session.id === openId ? " open" : ""}>
         <summary class="session-header">
-          <span class="session-heading"><strong>${escapeHtml(session.title)}</strong><small>${escapeHtml(summary)}</small></span>
+          <span class="session-heading"><strong>${escapeHtml(session.title)}</strong><small>${escapeHtml(summary)}</small>${mainSummary ? `<small class="session-main-summary">${escapeHtml(mainSummary)}</small>` : ""}</span>
           <span class="session-duration">${recovery ? "Repos" : eventDay ? "Objectif" : session.duration + " min"}</span>
         </summary>
         <div class="session-body">

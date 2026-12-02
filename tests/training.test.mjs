@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createProgram, parisDate, refreshProgram, rideComparison} from "../training.js";
+import {workoutTimeline} from "../workout.js";
 
 const now = new Date("2026-11-21T17:30:00Z");
 const profile = {
@@ -23,10 +24,43 @@ test("date in France, partial weeks, workout timing and no premature verdict bef
   assert.match(plan.readiness.text, /première sortie/i);
   for (const session of plan.weeks[0].sessions.filter(item => item.kind === "ride")) {
     assert.equal(session.segments.reduce((minutes, segment) => minutes + segment.minutes, 0), session.duration);
-    for (const segment of session.segments.filter(segment => segment.blocks?.length)) {
-      assert.equal(segment.blocks.reduce((minutes, block) => minutes + block.minutes, 0), segment.minutes);
-    }
+    assert.equal(workoutTimeline(session).reduce((seconds, step) => seconds + step.seconds, 0), session.duration * 60);
   }
+});
+
+test("varied sessions change the work itself for beginners, trained riders and one-ride weeks", () => {
+  const beginner = createProgram({...profile, level:"debutant", frequency:2, duration:30, goalMode:"progress",
+    planWeeks:4, sessionPreference:"varied", referenceMinutes:30}, [], now);
+  const beginnerRides = beginner.weeks[0].sessions.filter(session => session.kind === "ride");
+  assert.deepEqual(beginnerRides.map(session => session.formatId), ["endurance-regular","cadence-fast"]);
+  assert.notEqual(beginnerRides[0].mainSummary, beginnerRides[1].mainSummary);
+  assert.ok(beginnerRides.every(session => !/8|9\/10/.test(session.intensity)));
+
+  const trained = createProgram({...profile, level:"regulier", frequency:3, duration:45, goalMode:"target", targetType:"other",
+    targetDescription:"Travailler mes relances", targetValue:null, sessionPreference:"varied", referenceMinutes:45}, [], now);
+  const sprint = trained.weeks[0].sessions.find(session => session.formatId === "sprints");
+  assert.ok(sprint);
+  const sprintBlock = sprint.segments.find(segment => segment.role === "main").blocks.find(block => block.repetitions > 1);
+  assert.equal(sprintBlock.seconds, 8);
+  assert.equal(sprintBlock.repetitions, 4);
+  assert.equal(sprintBlock.recoverySeconds, 180);
+  assert.match(sprint.mainSummary, /4 × 8 s/);
+  assert.equal(workoutTimeline(sprint).reduce((seconds, step) => seconds + step.seconds, 0), sprint.duration * 60);
+
+  const longGoal = createProgram({...profile, level:"regulier", frequency:1, duration:90, goalMode:"target", targetType:"distance",
+    targetValue:100, planWeeks:4, sessionPreference:"varied", referenceMinutes:90}, [], now);
+  const formats = longGoal.weeks.map(week => week.sessions.find(session => session.kind === "ride")?.formatId);
+  assert.deepEqual(formats, ["endurance-regular","cadence-alternating","long-targeted","active-recovery"]);
+  assert.ok(formats.every(format => !["sprints","short-intervals","long-intervals"].includes(format)));
+});
+
+test("changing the session preference changes the generated structures without reusing a stale plan", () => {
+  const varied = createProgram({...profile, goalMode:"progress", planWeeks:4, sessionPreference:"varied"}, [], now);
+  const endurance = createProgram({...profile, goalMode:"progress", planWeeks:4, sessionPreference:"endurance"}, [], now);
+  const signatures = plan => plan.weeks[0].sessions.filter(session => session.kind === "ride").map(session => `${session.formatId}:${session.mainSummary}`);
+  assert.notDeepEqual(signatures(varied), signatures(endurance));
+  assert.equal(varied.settings.sessionPreference, "varied");
+  assert.equal(endurance.settings.sessionPreference, "endurance");
 });
 
 test("pace requires three comparable rides and ignores a windy or different terrain ride", () => {

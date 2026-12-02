@@ -1,5 +1,9 @@
 const phaseNames = {warmup: "Échauffement", main: "Bloc principal", cooldown: "Retour au calme"};
 const positiveMinutes = value => Math.max(0, Number(value) || 0);
+const positiveSeconds = (seconds, minutes = 0) => {
+  const explicit = Number(seconds);
+  return Math.max(0, Math.round(Number.isFinite(explicit) && explicit > 0 ? explicit : positiveMinutes(minutes) * 60));
+};
 
 export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -20,16 +24,50 @@ function shortTitle(title, fallback) {
 }
 
 function interval(block, fallback) {
+  const seconds = positiveSeconds(block.seconds, block.minutes);
   return {
     title: shortTitle(block.title || block.name, fallback),
-    minutes: positiveMinutes(block.minutes),
-    effort: effortFrom(block.title) || effortFrom(block.detail),
-    detail: String(block.detail || block.instruction || "").trim()
+    minutes: seconds / 60,
+    seconds,
+    effort: String(block.effort || "").trim() || effortFrom(block.title) || effortFrom(block.detail),
+    detail: String(block.detail || block.instruction || "").trim(),
+    isRecovery: block.isRecovery === true
   };
 }
 
 export function groupIntervals(blocks, fallback = "Pédaler") {
-  const steps = blocks.map(block => interval(block, fallback));
+  const compact = [];
+  for (const block of blocks) {
+    const repetitions = Math.max(1, Math.min(20, Math.round(Number(block?.repetitions) || 1)));
+    if (repetitions > 1) {
+      const steps = [interval(block, fallback)];
+      const recoverySeconds = positiveSeconds(block.recoverySeconds);
+      if (recoverySeconds) steps.push(interval({
+        title: block.recoveryTitle || "Récupération facile",
+        detail: block.recoveryDetail || "Pédale très facilement avant la répétition suivante.",
+        effort: block.recoveryEffort || "2/10",
+        seconds: recoverySeconds,
+        isRecovery: true
+      }, "Récupération"));
+      compact.push({count: repetitions, steps, recoveryAfterLast: block.recoveryAfterLast === true});
+    } else compact.push({count: 1, steps: [interval(block, fallback)]});
+  }
+  const steps = compact.flatMap(group => group.count === 1 ? group.steps : []);
+  if (compact.some(group => group.count > 1)) {
+    const groups = [];
+    let plain = [];
+    const flush = () => {
+      if (!plain.length) return;
+      groups.push(...groupIntervals(plain.map(step => ({...step, seconds: step.seconds})), fallback));
+      plain = [];
+    };
+    for (const group of compact) {
+      if (group.count > 1) { flush(); groups.push(group); }
+      else plain.push(group.steps[0]);
+    }
+    flush();
+    return groups;
+  }
   const signatures = steps.map(step => JSON.stringify(step));
   const groups = [];
   for (let start = 0; start < steps.length;) {
@@ -50,6 +88,35 @@ export function groupIntervals(blocks, fallback = "Pédaler") {
   return groups;
 }
 
+export function formatWorkoutDuration(seconds) {
+  const total = positiveSeconds(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const remainder = total % 60;
+  const parts = [];
+  if (hours) parts.push(`${hours} h`);
+  if (minutes) parts.push(`${minutes} min`);
+  if (remainder) parts.push(`${remainder} s`);
+  return parts.join(" ") || "0 s";
+}
+
+export function workoutMainSummary(session) {
+  if (String(session?.mainSummary || "").trim()) return String(session.mainSummary).trim();
+  const main = (Array.isArray(session?.segments) ? session.segments : []).find(segment => segment.role === "main");
+  if (!main) return "";
+  const first = Array.isArray(main.blocks) ? main.blocks.find(block => positiveSeconds(block?.seconds, block?.minutes) > 0) : null;
+  if (!first) return [main.name, main.minutes ? formatWorkoutDuration(main.minutes * 60) : ""].filter(Boolean).join(" · ");
+  const repetitions = Math.max(1, Math.round(Number(first.repetitions) || 1));
+  const action = shortTitle(first.title || first.name, "effort ciblé").toLocaleLowerCase("fr-FR");
+  const effort = String(first.effort || "").trim() || effortFrom(first.title) || effortFrom(first.detail);
+  if (repetitions > 1) {
+    const recovery = positiveSeconds(first.recoverySeconds);
+    const recoveryLabel = String(first.recoveryTitle || "très faciles").toLocaleLowerCase("fr-FR");
+    return `${repetitions} × ${formatWorkoutDuration(positiveSeconds(first.seconds, first.minutes))} ${action}${effort ? ` à ${effort}` : ""}${recovery ? ` · ${formatWorkoutDuration(recovery)} ${recoveryLabel} entre les efforts` : ""}`;
+  }
+  return `${formatWorkoutDuration(positiveSeconds(first.seconds, first.minutes))} ${action}${effort ? ` · ${effort}` : ""}`;
+}
+
 export function workoutPhases(session) {
   const segments = Array.isArray(session?.segments) ? session.segments : [];
   return segments.map((segment, index) => {
@@ -67,10 +134,10 @@ export function workoutPhases(session) {
 export function workoutTimeline(session) {
   return workoutPhases(session).flatMap(phase => {
     const steps = phase.groups.flatMap(group => Array.from({length: group.count}, (_, index) => group.steps
-      .filter(step => step.minutes > 0)
+      .filter(step => step.seconds > 0 && !(step.isRecovery && group.recoveryAfterLast === false && index === group.count - 1))
       .map(step => ({
         ...step, role: phase.role, phase: phase.name, repeat: group.count > 1 ? index + 1 : 0, repeatTotal: group.count,
-        seconds: Math.round(step.minutes * 60)
+        seconds: step.seconds
       })))).flat();
     if (phase.minutes > 0 && steps.reduce((sum, step) => sum + step.seconds, 0) !== Math.round(phase.minutes * 60)) {
       return [{title: phase.name, phase: phase.name, role: phase.role, effort: effortFrom(phase.instructions),
@@ -108,7 +175,7 @@ export function renderWorkout(session, {showTotal = true} = {}) {
       <div class="workout-step-top"><span class="phase-dot workout-color-${phase.role}" aria-hidden="true"></span><h5>${phase.name}</h5><span class="workout-step-duration">${phase.minutes} min</span></div>
       ${phase.groups.map(group => `<div class="interval-group${group.count > 1 ? " interval-loop" : ""}">
         ${group.count > 1 ? `<div class="interval-count">${group.count} répétitions</div>` : ""}
-        ${group.steps.map(step => `<div class="interval-row"><span class="interval-duration">${step.minutes} min</span><strong>${escapeHtml(step.title)}</strong>
+        ${group.steps.map(step => `<div class="interval-row"><span class="interval-duration">${formatWorkoutDuration(step.seconds)}</span><strong>${escapeHtml(step.title)}</strong>
           ${step.effort ? `<span class="interval-effort">${escapeHtml(step.effort)}</span>` : ""}</div>`).join("")}
       </div>`).join("")}
       ${workoutInstructions(phase)}

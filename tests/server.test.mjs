@@ -157,7 +157,7 @@ test("Gemini personalizes every planned ride from the sporting profile without c
     const request = JSON.parse(options.body);
     sentPrompt = request.contents[0].parts[0].text;
     sentConfig = request.generationConfig;
-    const generated = {title:"Cap personnalisé",summary:"Un cycle adapté au profil.",feasibility:"reachable",feasibilityNote:"Le volume disponible permet une progression prudente.",sessions:[{id:"session-1",title:"Endurance vallonnée",focus:"Rouler avec souplesse",effort:3,breathing:"libre",cue:"Pédale souplement dans les montées.",nutrition:""}]};
+    const generated = {title:"Cap personnalisé",summary:"Un cycle adapté au profil.",feasibility:"reachable",feasibilityNote:"Le volume disponible permet une progression prudente.",sessions:[{id:"session-1",title:"Cadence en terrain vallonné",focus:"Rouler avec souplesse",formatId:"cadence-fast",cue:"Pédale souplement dans les montées.",nutrition:"",prescription:{action:"Pédalage rapide et souple",repetitions:6,workSeconds:30,workEffort:4,recoverySeconds:90,recoveryEffort:2,recoveryAfterLast:false}}]};
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify(generated)}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
@@ -165,18 +165,25 @@ test("Gemini personalizes every planned ride from the sporting profile without c
     const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, data);
     assert.equal(result.plan.generatedBy, "gemini");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
-    assert.equal(result.plan.weeks[0].sessions[0].title, "Endurance vallonnée");
+    assert.equal(result.plan.weeks[0].sessions[0].title, "Cadence en terrain vallonné");
     assert.equal(result.plan.weeks[0].sessions[1].title, "Sortie de base");
-    assert.match(result.plan.weeks[0].sessions[0].segments[0].instruction, /effort 3\/10/);
+    const generatedMain = result.plan.weeks[0].sessions[0].segments[0];
+    assert.equal(generatedMain.blocks[0].seconds, 30);
+    assert.equal(generatedMain.blocks[0].repetitions, 6);
+    assert.equal(generatedMain.blocks[0].recoverySeconds, 90);
+    assert.match(result.plan.weeks[0].sessions[0].mainSummary, /6 × 30 s/);
     assert.match(result.plan.weeks[0].sessions[0].nutritionNote, /Base/);
     assert.equal(result.plan.aiPersonalization.personalizedSessions, 1);
     assert.match(sentPrompt, /"longestDistanceKm":65/);
     assert.match(sentPrompt, /"availableMinutesPerSession":90/);
     assert.match(sentPrompt, /"sensors":\["cadence","power"\]/);
     assert.match(sentPrompt, /"value":100/);
+    assert.match(sentPrompt, /"sessionPreference":"endurance"/);
+    assert.match(sentPrompt, /CATALOGUE DES 16 FORMATS/);
+    assert.match(sentPrompt, /durée de travail en secondes/);
     assert.doesNotMatch(sentPrompt, /Camille/);
     assert.equal(sentConfig.thinkingConfig.thinkingBudget, 0);
-    assert.equal(sentConfig.maxOutputTokens, 6144);
+    assert.equal(sentConfig.maxOutputTokens, 12288);
   } finally { globalThis.fetch = previousFetch; }
 });
 
@@ -191,6 +198,47 @@ test("a Gemini outage never prevents Cadencio from returning the safe structured
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
     assert.equal(result.plan.aiPersonalization.status, "deferred");
     assert.match(result.plan.aiPersonalization.message, /indisponible/);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("the real plan API keeps Gemini repetitions, seconds and recoveries after save and reload", async () => {
+  const previousFetch = globalThis.fetch;
+  let receivedPreference = "";
+  globalThis.fetch = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    const prompt = request.contents[0].parts[0].text;
+    const marker = "PROGRAMME SÉCURISÉ\n";
+    const blueprint = JSON.parse(prompt.slice(prompt.lastIndexOf(marker) + marker.length));
+    receivedPreference = JSON.parse(prompt.split("PROFIL COMPLET\n")[1].split("\n\nPROGRAMME SÉCURISÉ")[0]).sessionPreference;
+    const sessions = blueprint.sessions.map((session, index) => {
+      const cadence = index % 2 === 1;
+      const repetitions = session.mainDurationSeconds >= 900 ? 6 : 4;
+      return cadence
+        ? {id:session.id,title:"Vélocité précise",focus:"Tourner les jambes vite et souplement",formatId:"cadence-fast",cue:"Garde le bassin stable et le braquet léger.",nutrition:"",prescription:{action:"Pédalage rapide et souple",repetitions,workSeconds:30,workEffort:4,recoverySeconds:90,recoveryEffort:2,recoveryAfterLast:false}}
+        : {id:session.id,title:"Endurance stable",focus:"Construire une base confortable",formatId:"endurance-regular",cue:"Reste capable de parler en phrases complètes.",nutrition:"",prescription:{action:"Allure régulière",repetitions:1,workSeconds:session.mainDurationSeconds,workEffort:3,recoverySeconds:0,recoveryEffort:3,recoveryAfterLast:false}};
+    });
+    return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({title:"Cycle varié",summary:"Des séances réellement différentes.",feasibility:"reachable",feasibilityNote:"Le volume reste progressif.",sessions})}]}}]});
+  };
+  try {
+    const app = harness({GEMINI_API_KEY:"AQ.Ab" + "v".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"});
+    const user = await login(app, "varied-api@example.test");
+    let current = await account(app, user.cookie);
+    current.data.profile = {...current.data.profile,name:"Lou",onboardingComplete:true,level:"regulier",frequency:2,duration:45,
+      goalMode:"progress",planWeeks:4,sessionPreference:"varied",referenceMinutes:45};
+    current = await (await app.request("/api/account",{method:"PUT",cookie:user.cookie,body:{revision:current.revision,data:current.data}})).json();
+    const createdResponse = await app.request("/api/plan",{method:"POST",cookie:user.cookie,body:{revision:current.revision,profile:current.data.profile}});
+    assert.equal(createdResponse.status,200);
+    const created = await createdResponse.json();
+    const reloaded = await account(app,user.cookie);
+    assert.equal(receivedPreference,"varied");
+    assert.equal(reloaded.data.plan.id,created.data.plan.id);
+    const cadence = reloaded.data.plan.weeks.flatMap(week=>week.sessions).find(session=>session.formatId==="cadence-fast");
+    assert.ok(cadence);
+    const block = cadence.segments.find(segment=>segment.role==="main").blocks.find(item=>item.repetitions>1);
+    assert.equal(block.seconds,30);
+    assert.equal(block.recoverySeconds,90);
+    assert.equal(block.repetitions,6);
+    assert.match(cadence.mainSummary,/6 × 30 s/);
   } finally { globalThis.fetch = previousFetch; }
 });
 
