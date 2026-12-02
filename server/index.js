@@ -219,7 +219,15 @@ async function routeAPI(request, env, url) {
   }
   const preview = available && Boolean(await env.DB.prepare("SELECT user_id FROM premium_previews WHERE user_id=? AND expires_at>?").bind(user.id,Date.now()).first());
   const premium = subscribed || preview;
-  if ((path === "/api/account" && method === "GET") || (path === "/api/preview" && method === "POST")) return json(accountResponse(row, decodeAccount(row, premium), user, env, preview, available));
+  if ((path === "/api/account" && method === "GET") || (path === "/api/preview" && method === "POST")) {
+    let responseRow=row, data=decodeAccount(row,premium);
+    if (path === "/api/account" && method === "GET" && data.engineUpgradeSessionIds?.length) {
+      const saved=await accountUpdateStatement(env.DB,row,data).run();
+      if (saved.meta.changes) responseRow={...row,revision:row.revision+1};
+      else { responseRow=await accountRow(env.DB,user.id); data=decodeAccount(responseRow,premium); }
+    }
+    return json(accountResponse(responseRow,data,user,env,preview,available));
+  }
   if (path === "/api/coach/status" && method === "GET") {
     await rateLimit(env.DB, "coach-status:" + user.id, 300, 5);
     return json(await geminiStatus(env));

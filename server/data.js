@@ -1,5 +1,5 @@
 import {dateKey, scheduleBounds} from "../premium-model.js";
-import {createProgram, getObjectiveTitle, parisDate, refreshProgram} from "../training.js";
+import {createProgram, getObjectiveTitle, parisDate, PROGRAM_ENGINE_VERSION, refreshProgram} from "../training.js";
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -223,16 +223,24 @@ export async function accountRow(db, userId) {
 }
 
 export function decodeAccount(row, premium = false, now = new Date()) {
-  const plan = row.active_plan ? JSON.parse(row.active_plan) : null;
+  const storedPlan = row.active_plan ? JSON.parse(row.active_plan) : null;
   const completed = JSON.parse(row.activities);
-  const schedule=cleanedSchedule(plan,JSON.parse(row.scheduled_sessions || "{}"));
-  return {
-    profile: profileData(JSON.parse(row.profile), JSON.parse(row.profile), now),
-    plan: refreshProgram(plan, completed, now,schedule),
+  const profile = profileData(JSON.parse(row.profile), JSON.parse(row.profile), now);
+  const schedule=cleanedSchedule(storedPlan,JSON.parse(row.scheduled_sessions || "{}"));
+  let plan=refreshProgram(storedPlan,completed,now,schedule), upgradedIds=[];
+  if (plan?.startDate && Number(plan.engineVersion || 0) < PROGRAM_ENGINE_VERSION) {
+    const upgraded=adaptPlanToProfile(plan,profile,completed,schedule,now);
+    if (upgraded.changed) { plan=upgraded.plan; upgradedIds=upgraded.updatedIds; }
+  }
+  const decoded = {
+    profile,
+    plan,
     planArchives: JSON.parse(row.archived_plans), completed, goals: JSON.parse(row.goals),
     schedule,
     premium, freePlanUsed: row.free_plan_used === 1
   };
+  if (upgradedIds.length) Object.defineProperty(decoded,"engineUpgradeSessionIds",{value:upgradedIds});
+  return decoded;
 }
 
 const planningProfileFields = [
@@ -288,7 +296,7 @@ function adaptPlanToProfile(plan, profile, completed, schedule, now) {
   });
   const updated = {...plan, title:basis.title, summary:basis.summary, discipline:profile.discipline,
     settings:basis.settings, capMinutes:basis.capMinutes, referenceMinutes:basis.referenceMinutes,
-    referenceDistance:basis.referenceDistance, referenceSpeed:basis.referenceSpeed, weeks,
+    referenceDistance:basis.referenceDistance, referenceSpeed:basis.referenceSpeed, engineVersion:basis.engineVersion, weeks,
     generatedBy:"structured", profileUpdatedAt:now.toISOString(),
     aiPersonalization:{status:"pending", message:"Gemini personnalise les séances recalculées à partir du nouveau profil."}};
   return {plan:refreshProgram(updated, completed, now, schedule), updatedIds, changed:true};

@@ -16,6 +16,8 @@ function floorToFive(value) {
   return Math.max(0, Math.floor(Number(value || 0) / 5) * 5);
 }
 
+export const PROGRAM_ENGINE_VERSION = 4;
+
 export function getObjectiveTitle(profile) {
   if (profile.goalMode === "target") {
     return profile.targetDescription || targetLabel(profile.targetType, profile.targetValue);
@@ -99,7 +101,7 @@ export function buildCatalogWorkout(formatId, mainMinutes, profile = {}) {
   if (!trained && ["sprints", "short-intervals", "long-intervals"].includes(format)) format = "cadence-fast";
   if (profile.ridingPlace === "indoor" && format === "climbs") format = "sustained-alternating";
   const formats = {
-    "endurance-regular": () => ({title:"Endurance régulière",short:"Construire une base confortable",focus:"Tenir une allure facile et stable",description:"Une sortie régulière pour développer l’endurance sans accumuler de fatigue.",mainName:"Endurance facile",mainSummary:`${Math.round(total / 60)} min régulières · effort 3 à 4/10`,overall:"Facile · 3 à 4/10",instruction:"Roule à une allure où tu peux discuter. Garde un effort régulier quand la route monte légèrement.",blocks:[continuousBlock(total,"Allure régulière","Tu dois pouvoir parler en phrases complètes. Garde une marge confortable.","3 à 4/10")]}),
+    "endurance-regular": () => ({title:"Endurance régulière",short:"Construire une base confortable",focus:"Tenir une allure facile et stable",description:"Une sortie régulière pour développer l’endurance sans accumuler de fatigue.",mainName:"Endurance facile",mainSummary:`${Math.round(total / 60)} min régulières · effort 3/10`,overall:"Facile · 3/10",instruction:"Roule à une allure où tu peux discuter sans couper tes phrases. Garde le même ressenti quand la route monte légèrement.",blocks:[continuousBlock(total,"Allure régulière","Choisis un braquet souple. Toutes les cinq minutes, vérifie que les épaules restent basses, les mains légères et la respiration calme.","3/10")]}),
     "endurance-progressive": () => {
       const a = Math.floor(total / 3), b = Math.floor((total - a) / 2), c = total - a - b;
       return {title:"Endurance progressive",short:"Faire évoluer l’allure sans à-coup",focus:"Terminer un peu plus soutenu tout en gardant le contrôle",description:"Trois paliers d’endurance pour apprendre à doser l’allure.",mainName:"Trois paliers progressifs",mainSummary:`${Math.round(a/60)} + ${Math.round(b/60)} + ${Math.round(c/60)} min · efforts 3, 4 puis 5/10`,overall:"Progressive · 3 à 5/10",instruction:"Accélère légèrement au début de chaque bloc. Termine en gardant la maîtrise de ton allure.",blocks:[continuousBlock(a,"Premier palier","Allure facile, conversation normale.","3/10"),continuousBlock(b,"Deuxième palier","Augmente légèrement l’allure sans forcer.","4/10"),continuousBlock(c,"Troisième palier","Effort soutenu mais contrôlé, puis ralentis si nécessaire.","5/10")]};
@@ -107,17 +109,17 @@ export function buildCatalogWorkout(formatId, mainMinutes, profile = {}) {
     "cadence-fast": () => {
       const repetitions = total >= 900 ? 6 : 4;
       const core = repeatedBlock({seconds:30,repetitions,title:"Pédalage rapide et souple",detail:"Choisis un petit braquet et garde le bassin stable. L’objectif est de tourner les jambes plus vite.",effort:"4/10",recoverySeconds:90,recoveryTitle:"Très facile",recoveryEffort:"2/10"});
-      return {title:"Vélocité",short:"Tourner les jambes plus vite sans forcer",focus:"Améliorer la cadence et la fluidité du pédalage",description:"Des accélérations de cadence à faible résistance, accessibles sans chercher la vitesse.",mainName:"Répétitions de vélocité",mainSummary:`${repetitions} × 30 s de pédalage rapide · 1 min 30 faciles entre les efforts`,overall:"Technique · 2 à 4/10",instruction:"La cadence augmente, mais la respiration reste facile et le bassin stable.",blocks:completeMain(total,[core])};
+      return {title:"Vélocité",short:"Tourner les jambes plus vite sans forcer",focus:"Améliorer la cadence et la fluidité du pédalage",description:"Des accélérations de cadence à faible résistance, accessibles sans chercher la vitesse.",mainName:"Répétitions de vélocité",mainSummary:`${repetitions} × 30 s de pédalage rapide · 1 min 30 faciles entre les efforts`,overall:"Technique · 2 à 4/10",instruction:"Passe sur un petit braquet avant chaque répétition. Accélère seulement la rotation des jambes : si le bassin rebondit ou si tu pousses fort sur les pédales, ralentis immédiatement la cadence.",blocks:completeMain(total,[core])};
     },
     "cadence-alternating": () => {
       const repetitions = Math.max(2, Math.min(4, Math.floor(total / 180)));
       const core = repeatedBlock({seconds:180,repetitions,title:"Cadence naturelle puis plus rapide",detail:"Roule 2 min à cadence naturelle puis 1 min un peu plus vite, avec un souffle similaire.",effort:"3 à 4/10",recoverySeconds:0});
-      return {title:"Alternance de cadence",short:"Changer de rythme sans changer d’effort",focus:"Faire varier la cadence avec un pédalage toujours contrôlé",description:"Des changements de braquet pour faire varier la cadence sans transformer la séance en fractionné.",mainName:"Alternances de cadence",mainSummary:`${repetitions} × (2 min naturelles + 1 min plus rapides) · effort 3 à 4/10`,overall:"Facile variée · 3 à 4/10",instruction:"Change de braquet pour faire varier la cadence tout en gardant un souffle similaire.",blocks:completeMain(total,[core])};
+      return {title:"Alternance de cadence",short:"Changer de rythme sans changer d’effort",focus:"Faire varier la cadence avec un pédalage toujours contrôlé",description:"Des changements de braquet pour faire varier la cadence sans transformer la séance en fractionné.",mainName:"Alternances de cadence",mainSummary:`${repetitions} × (2 min naturelles + 1 min plus rapides) · efforts 3 puis 4/10`,overall:"Facile variée · 3 puis 4/10",instruction:"Pendant deux minutes, garde ta cadence naturelle. Passe ensuite sur un braquet légèrement plus petit pendant une minute : les jambes accélèrent, mais le souffle doit rester presque identique.",blocks:completeMain(total,[core])};
     },
     "technique-flat": () => {
       const labels = [["Épaules relâchées","Laisse les épaules basses et le haut du corps calme."],["Mains souples","Tiens le cintre sans le serrer."],["Bassin stable","Garde le bassin stable pendant le pédalage."],["Pédalage régulier","Cherche un geste continu et silencieux."]];
       const step = Math.floor(total / labels.length), blocks = labels.map(([title,detail],index)=>continuousBlock(index === labels.length-1 ? total-step*3 : step,title,detail,"3/10"));
-      return {title:"Technique en terrain facile",short:"Rendre le pédalage plus relâché",focus:"Travailler quatre repères techniques à allure facile",description:"Chaque partie garde une allure facile avec un point d’attention différent.",mainName:"Quatre repères techniques",mainSummary:"4 blocs techniques · épaules, mains, bassin et régularité",overall:"Technique · 3/10",instruction:"Reste à allure facile et concentre-toi sur un seul repère à la fois.",blocks};
+      return {title:"Technique en terrain facile",short:"Rendre le pédalage plus relâché",focus:"Travailler quatre repères techniques à allure facile",description:"Chaque partie garde une allure facile avec un point d’attention différent.",mainName:"Quatre repères techniques",mainSummary:"4 blocs techniques · épaules, mains, bassin et régularité",overall:"Technique · 2 à 3/10",instruction:"Choisis une route calme et régulière. Reste à une allure très facile, travaille un seul repère à la fois et relâche quelques secondes les jambes entre deux blocs.",blocks};
     },
     tempo: () => {
       const work = total >= 1200 ? 480 : Math.max(180, Math.floor((total-180)/2));
@@ -169,7 +171,28 @@ export function buildCatalogWorkout(formatId, mainMinutes, profile = {}) {
   };
   let result = formats[format]?.();
   if (!result?.blocks) { format="endurance-regular"; result=formats[format](); }
-  return {...result, formatId:format};
+  const executionGuides = {
+    tempo:"Reste assis, choisis un braquet que tu peux garder jusqu’au bout et refuse toute accélération dans la dernière minute.",
+    pyramid:"Chaque effort commence progressivement pendant dix secondes. Le dernier doit être aussi propre que le premier.",
+    "sustained-alternating":"Anticipe chaque changement de rythme avec le braquet, pas avec un coup de force. La respiration redescend pendant les passages faciles.",
+    climbs:"Entre dans la montée avec un braquet déjà souple. Garde le haut du corps calme et raccourcis le bloc si le pédalage devient saccadé.",
+    accelerations:"Pars déjà lancé, accélère progressivement et arrête la répétition avant de perdre la fluidité du geste.",
+    sprints:"Reste assis pour les premières répétitions, regarde loin devant et ne démarre jamais depuis l’arrêt. La récupération complète fait partie de l’exercice.",
+    "short-intervals":"La première répétition sert de référence : toutes les suivantes doivent avoir la même qualité, sans sprint final.",
+    "long-intervals":"Stabilise l’allure après vingt secondes. Si tu ne peux plus garder un pédalage régulier, baisse immédiatement d’un niveau d’effort.",
+    fartlek:"Repère à l’avance quatre portions dégagées. Entre elles, reviens réellement à une allure de conversation.",
+    "long-targeted":"Commence le premier bloc en retenue. Pendant la récupération, bois si nécessaire et vérifie que le souffle redevient confortable.",
+    "active-recovery":"Utilise un petit braquet, évite les montées exigeantes et termine sans aucune sensation de jambes lourdes."
+  };
+  const placeCue = profile.ridingPlace === "indoor"
+    ? "Sur home trainer, ajuste la résistance plutôt que de forcer sur un gros braquet."
+    : ["accelerations","sprints","short-intervals","long-intervals","fartlek"].includes(format)
+      ? "En extérieur, réalise les passages rapides uniquement sur une portion dégagée, connue et sans intersection."
+      : "Adapte le braquet aux changements de pente pour conserver le ressenti demandé.";
+  const sensorCue = Array.isArray(profile.equipment) && profile.equipment.length
+    ? "Les capteurs servent à observer la séance, mais les sensations et la qualité du geste restent prioritaires."
+    : "Sans capteur, utilise le souffle, la capacité à parler et la fluidité du pédalage comme repères.";
+  return {...result, formatId:format, instruction:[result.instruction,executionGuides[format],placeCue,sensorCue].filter(Boolean).join(" ")};
 }
 
 function sessionFormat(profile, capacity, week, index, rideSlots, mainMinutes) {
@@ -342,7 +365,7 @@ function buildBasePlan(profile, capacity) {
     title: getObjectiveTitle(profile),
     summary,
     weeks,
-    engineVersion: 3,
+    engineVersion: PROGRAM_ENGINE_VERSION,
     generatedBy: "structured"
   };
 }

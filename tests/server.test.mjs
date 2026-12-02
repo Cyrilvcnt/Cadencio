@@ -67,7 +67,7 @@ test("public training guides are indexable and included in the sitemap", async (
   const run = createHandler(path => files[path] || null);
   const env = {SITE_PUBLIC:"1", SITE_ORIGIN:"https://cadencio.eu"};
   for (const path of ["/programme-velo-personnalise", "/entrainement-velo-debutant", "/preparer-sortie-longue-velo"]) {
-    const response = await run(new Request("https://cadencio.eu" + path), env);
+    const response = await run(new Request("https://cadencio.eu" + path,{headers:{"User-Agent":"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}}), env);
     assert.equal(response.status, 200);
     const html = await response.text();
     assert.match(html, new RegExp('<link rel="canonical" href="https://cadencio\\.eu' + path + '">'));
@@ -199,6 +199,27 @@ test("a Gemini outage never prevents Cadencio from returning the safe structured
     assert.equal(result.plan.aiPersonalization.status, "deferred");
     assert.match(result.plan.aiPersonalization.message, /indisponible/);
   } finally { globalThis.fetch = previousFetch; }
+});
+
+test("Gemini cannot repeat the same workout format inside a varied week", async () => {
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async (_url,options)=>{
+    const prompt=JSON.parse(options.body).contents[0].parts[0].text;
+    const marker="PROGRAMME SÉCURISÉ\n";
+    const blueprint=JSON.parse(prompt.slice(prompt.lastIndexOf(marker)+marker.length));
+    const sessions=blueprint.sessions.map(session=>({id:session.id,title:"Encore une endurance",focus:"Rester facile",formatId:"endurance-regular",cue:"Garde un pédalage souple.",nutrition:"",prescription:{action:"Allure régulière",repetitions:1,workSeconds:session.mainDurationSeconds,workEffort:3,recoverySeconds:0,recoveryEffort:2,recoveryAfterLast:false}}));
+    return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({title:"Cycle",summary:"Varié",feasibility:"reachable",feasibilityNote:"Progressif",sessions})}]}}]});
+  };
+  try {
+    const data={profile:{level:"regulier",sessionPreference:"varied",nutritionEnabled:false,equipment:[],ridingPlace:"outside"},plan:{title:"Cycle",summary:"Cycle",weeks:[{weekNumber:1,sessions:[
+      {id:"one",kind:"ride",duration:45,title:"Endurance",formatId:"endurance-regular",mainSummary:"25 min faciles",segments:[{role:"warmup",minutes:10},{role:"main",minutes:25},{role:"cooldown",minutes:10}]},
+      {id:"two",kind:"ride",duration:45,title:"Vélocité",formatId:"cadence-fast",mainSummary:"6 × 30 s",segments:[{role:"warmup",minutes:10},{role:"main",minutes:25},{role:"cooldown",minutes:10}]}
+    ]}]}};
+    const result=await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab"+"d".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"},data);
+    const rides=result.plan.weeks[0].sessions;
+    assert.deepEqual(rides.map(session=>session.formatId),["endurance-regular","cadence-fast"]);
+    assert.equal(result.plan.aiPersonalization.personalizedSessions,1);
+  } finally { globalThis.fetch=previousFetch; }
 });
 
 test("the real plan API keeps Gemini repetitions, seconds and recoveries after save and reload", async () => {
@@ -418,6 +439,33 @@ test("editing the sporting profile recalculates future sessions without changing
   assert.equal(updated.data.schedule[futureSession.id], current.data.plan.startDate);
   assert.ok(updated.data.plan.profileUpdatedAt);
   assert.equal(updated.data.plan.generatedBy, "structured");
+});
+
+test("opening an account upgrades an older repetitive active plan once and persists the richer instructions", async () => {
+  const app=harness();
+  const user=await login(app,"upgrade-program@example.test");
+  let current=await account(app,user.cookie);
+  current.data.profile={...current.data.profile,name:"Milo",onboardingComplete:true,level:"regulier",frequency:3,duration:45,sessionPreference:"varied",goalMode:"progress",planWeeks:4};
+  current=await (await app.request("/api/account",{method:"PUT",cookie:user.cookie,body:{revision:current.revision,data:current.data}})).json();
+  current=await (await app.request("/api/plan",{method:"POST",cookie:user.cookie,body:{revision:current.revision,profile:current.data.profile}})).json();
+  const stale=structuredClone(current.data.plan);
+  stale.engineVersion=3;
+  for (const session of stale.weeks[0].sessions.filter(item=>item.kind==="ride")) {
+    session.title="Sortie à intensité 4/10";
+    session.intensity="Effort 4/10";
+  }
+  await app.DB.prepare("UPDATE training_accounts SET active_plan=?,revision=revision+1 WHERE user_id=?").bind(JSON.stringify(stale),current.user.id).run();
+  const before=await app.DB.prepare("SELECT revision FROM training_accounts WHERE user_id=?").bind(current.user.id).first();
+  const upgraded=await account(app,user.cookie);
+  assert.equal(upgraded.data.plan.engineVersion,4);
+  assert.equal(upgraded.revision,before.revision+1);
+  const rides=upgraded.data.plan.weeks[0].sessions.filter(session=>session.kind==="ride");
+  assert.equal(new Set(rides.map(session=>session.formatId)).size,rides.length);
+  assert.ok(rides.some(session=>session.intensity==="Facile · 3/10"));
+  assert.ok(rides.some(session=>session.intensity!=="Effort 4/10"));
+  assert.match(rides[0].segments.find(segment=>segment.role==="main").instruction,/souffle|capteur|braquet/i);
+  const stored=JSON.parse((await app.DB.prepare("SELECT active_plan FROM training_accounts WHERE user_id=?").bind(current.user.id).first()).active_plan);
+  assert.equal(stored.engineVersion,4);
 });
 
 test("Stripe sandbox only unlocks a verified subscription for the right account", async () => {

@@ -298,12 +298,24 @@ function prescriptionMatches(workout, prescription) {
     && recoveryMatches;
 }
 
-function applyGeminiCue(base, suggestion, nutritionEnabled, profile) {
-  if (!suggestion || suggestion.id !== base.id) return base;
+function applyGeminiCue(base, suggestion, nutritionEnabled, profile, usedFormats = null, reservedFormats = null, onAccepted = null) {
+  if (!suggestion || suggestion.id !== base.id) {
+    if (usedFormats && base.formatId) usedFormats.add(base.formatId);
+    return base;
+  }
   const main = base.segments.find(segment => segment.role === "main");
   const candidate = buildCatalogWorkout(suggestion.formatId, main?.minutes || Math.max(10, base.duration - 20), profile);
-  const workout = prescriptionMatches(candidate, suggestion.prescription)
-    ? candidate : buildCatalogWorkout(base.formatId || "endurance-regular", main?.minutes || Math.max(10, base.duration - 20), profile);
+  const varied = profile.sessionPreference === "varied";
+  const structureIsValid = candidate.formatId === suggestion.formatId && prescriptionMatches(candidate, suggestion.prescription);
+  const wouldRepeat = varied && usedFormats?.has(candidate.formatId);
+  const wouldReplaceAnotherSession = varied && candidate.formatId !== base.formatId && reservedFormats?.has(candidate.formatId);
+  if (!structureIsValid || wouldRepeat || wouldReplaceAnotherSession) {
+    if (usedFormats && base.formatId) usedFormats.add(base.formatId);
+    return base;
+  }
+  const workout = candidate;
+  if (usedFormats) usedFormats.add(workout.formatId);
+  if (onAccepted) onAccepted();
   const cue = programText(suggestion.cue, 220, base.desc);
   const segments = base.segments.map(segment => segment.role === "main"
     ? {...segment, name:workout.mainName, instruction:`${workout.instruction} ${cue}`.trim(), blocks:workout.blocks}
@@ -336,7 +348,7 @@ export async function personalizeGeneratedPlan(env, data, sessionIds = null) {
   if (!blueprint.length) return data;
   const prompt = `Tu génères des programmes de cyclisme personnalisés pour Cadencio. Tiens compte du niveau, de la pratique récente, de l’objectif, de son échéance, du temps disponible, du nombre de sorties et de sessionPreference. Ne modifie jamais les identifiants, les durées ni le calendrier.
 
-Quand sessionPreference vaut varied, fais varier le travail réellement effectué : endurance, technique de pédalage, cadence, tempo, côtes, relances, accélérations courtes, intervalles structurés et sorties longues selon le profil. Deux séances dont seuls le titre et la description changent comptent comme la même séance. Si la personne ne roule qu’une fois par semaine, répartis la variété sur plusieurs semaines.
+Quand sessionPreference vaut varied, fais varier le travail réellement effectué : endurance, technique de pédalage, cadence, tempo, côtes, relances, accélérations courtes, intervalles structurés et sorties longues selon le profil. Deux séances dont seuls le titre et la description changent comptent comme la même séance. N’utilise jamais deux fois le même formatId dans une semaine. Ne place pas toutes les sorties à 4/10 : conserve une séance réellement facile, ajoute un travail technique et, uniquement si le profil le permet, un effort plus soutenu. Si la personne ne roule qu’une fois par semaine, répartis cette variété sur plusieurs semaines.
 
 Chaque séance doit être exécutable sans deviner. Choisis un formatId du catalogue et décris son bloc central dans prescription : action, nombre de répétitions, durée de travail en secondes, effort de travail sur 10, récupération en secondes, effort de récupération et récupération après la dernière répétition ou non. Les valeurs doivent correspondre exactement au format choisi. Un sprint de 8 secondes reste 8 secondes. L’effort global ne remplace jamais les efforts distincts du travail et de la récupération. Explique l’effort en mots pour le cycliste sans capteur ; ne déduis ni watts, ni fréquence cardiaque, ni seuil personnel d’une note sur 10.
 
@@ -362,15 +374,23 @@ ${JSON.stringify({target:data.plan.target, goalDate:data.plan.goalDate, sessions
   const suggestions = new Map((Array.isArray(generated.sessions) ? generated.sessions : [])
     .filter(item => item && allowedIds.has(item.id)).map(item => [item.id, item]));
   if (!suggestions.size) return geminiFallback(data, {...result, message:"Gemini n’a reconnu aucune séance du programme."});
+  let appliedCount = 0;
+  const weeks = data.plan.weeks.map(week => {
+    const rides = week.sessions.filter(session => session.kind === "ride");
+    const reservedFormats = new Set(rides.map(session => session.formatId).filter(Boolean));
+    const usedFormats = new Set();
+    return {...week, sessions:week.sessions.map(session => session.kind === "ride"
+      ? applyGeminiCue(session, suggestions.get(session.id), data.profile.nutritionEnabled, data.profile,
+        usedFormats, reservedFormats, () => { appliedCount += 1; }) : session)};
+  });
   const plan = {...data.plan,
     title: programText(generated.title, 140, data.plan.title),
     summary: programText(generated.summary, 900, data.plan.summary),
     generatedBy: "gemini", aiModel: result.model,
-    aiPersonalization: {status:"ready", model:result.model, personalizedSessions:suggestions.size,
+    aiPersonalization: {status:"ready", model:result.model, personalizedSessions:appliedCount,
       totalSessions:blueprint.length, feasibility:["reachable","uncertain","adjust"].includes(generated.feasibility) ? generated.feasibility : "uncertain",
       feasibilityNote:programText(generated.feasibilityNote, 500)},
-    weeks: data.plan.weeks.map(week => ({...week, sessions: week.sessions.map(session => session.kind === "ride"
-      ? applyGeminiCue(session, suggestions.get(session.id), data.profile.nutritionEnabled, data.profile) : session)}))
+    weeks
   };
   return {...data, plan};
 }
