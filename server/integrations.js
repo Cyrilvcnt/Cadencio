@@ -137,9 +137,15 @@ export async function updateFromStripe(env, body, signature) {
   return {handled: true};
 }
 
+const geminiLiteModels = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash-lite"
+];
+
 function modelName(env) {
-  const model = text(env.GEMINI_MODEL || "gemini-3.8-flash", 70);
-  return /^[a-z0-9.-]+$/.test(model) ? model : "";
+  const model = text(env.GEMINI_MODEL, 70);
+  return geminiLiteModels.includes(model) ? model : geminiLiteModels[0];
 }
 
 function geminiKey(env) {
@@ -151,7 +157,7 @@ function keyLooksValid(key) {
 }
 
 function modelCandidates(env) {
-  return [...new Set([modelName(env), "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"].filter(Boolean))];
+  return [...new Set([modelName(env), ...geminiLiteModels])];
 }
 
 function requestForModel(payload, model) {
@@ -183,8 +189,11 @@ async function callGemini(env, payload, timeoutMs = 18000) {
   if (!key) return {ok: false, configured: false, model: modelName(env), message: "Clé GEMINI_API_KEY absente de cet environnement Cloudflare."};
   if (!keyLooksValid(key)) return {ok: false, configured: true, model: modelName(env), message: "Le secret GEMINI_API_KEY doit contenir uniquement la clé complète commençant par AQ. ou AIza."};
   const startedAt = Date.now();
+  const attemptedModels = [];
+  const quotaExhaustedModels = [];
   let failure = {ok: false, configured: true, model: modelName(env), message: "Impossible de joindre Gemini depuis Cloudflare."};
   for (const model of modelCandidates(env)) {
+    attemptedModels.push(model);
     const variants = [requestForModel(payload, model), compatiblePayload(payload)];
     for (const [variantIndex, requestPayload] of variants.entries()) {
       if (variantIndex === 1 && failure.status !== 400) break;
@@ -205,13 +214,20 @@ async function callGemini(env, payload, timeoutMs = 18000) {
         let providerStatus = "";
         try { providerStatus = String((await response.json())?.error?.status || ""); } catch {}
         failure = {ok: false, configured: true, model, status: response.status, message: providerMessage(response.status, providerStatus)};
-        if (![400, 404, 503].includes(response.status)) return failure;
+        if (providerStatus === "RESOURCE_EXHAUSTED" || response.status === 429) {
+          quotaExhaustedModels.push(model);
+          break;
+        }
+        if (![400, 404, 429, 500, 502, 503, 504].includes(response.status)) return failure;
         if (response.status !== 400) break;
       } catch {
         failure = {ok: false, configured: true, model, status: 0, message: "Gemini n’a pas répondu dans le délai prévu."};
         break;
       }
     }
+  }
+  if (attemptedModels.length > 1 && quotaExhaustedModels.length === attemptedModels.length) {
+    return {...failure, message: "Tous les modèles Gemini Flash-Lite ont atteint leur quota. Réessaie après la réinitialisation des limites Google."};
   }
   return failure;
 }

@@ -2,6 +2,7 @@
 
 ## V16
 
+- Gemini utilise Flash-Lite pour toutes les offres et bascule automatiquement entre trois modèles Lite si un quota ou une indisponibilité bloque le modèle courant.
 - Trois guides publics pour le référencement : programme vélo personnalisé, entraînement débutant et préparation d’une sortie longue, avec liens internes et sitemap enrichi.
 - Nouvelle identité alpine, calendrier semaine et mois gratuit, tableau de bord hebdomadaire et objectifs modifiables.
 - Inscription et reconnexion autonomes par lien e-mail sécurisé, sans mot de passe, avec profil guidé en quatre étapes.

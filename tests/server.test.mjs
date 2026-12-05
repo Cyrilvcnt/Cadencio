@@ -108,25 +108,55 @@ test("Gemini status accepts the current AQ authorization-key format", async () =
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"});
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-2.5-flash-lite"});
     assert.equal(status.connected, true);
-    assert.equal(status.model, "gemini-2.5-flash");
+    assert.equal(status.model, "gemini-2.5-flash-lite");
   } finally { globalThis.fetch = previousFetch; }
 });
 
-test("Gemini automatically falls back when the configured model is unavailable", async () => {
+test("Gemini ignores an old non-Lite production model and starts with Flash-Lite", async () => {
   const previousFetch = globalThis.fetch;
   const requestedModels = [];
   globalThis.fetch = async (url) => {
     requestedModels.push(String(url));
-    if (String(url).includes("gemini-obsolete")) return new Response(JSON.stringify({error:{status:"NOT_FOUND"}}), {status:404,headers:{"Content-Type":"application/json"}});
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-obsolete"});
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45),GEMINI_MODEL:"gemini-3.8-flash"});
     assert.equal(status.connected, true);
-    assert.equal(status.model, "gemini-3.8-flash");
-    assert.equal(requestedModels.length, 2);
+    assert.equal(status.model, "gemini-3.5-flash-lite");
+    assert.equal(requestedModels.length, 1);
+    assert.match(requestedModels[0], /gemini-3\.5-flash-lite/);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("Gemini changes Lite model twice when successive quotas are exhausted", async () => {
+  const previousFetch = globalThis.fetch;
+  const requestedModels = [];
+  globalThis.fetch = async (url) => {
+    const model = String(url).match(/models\/([^:]+):/)?.[1];
+    requestedModels.push(model);
+    if (requestedModels.length < 3) {
+      return new Response(JSON.stringify({error:{status:"RESOURCE_EXHAUSTED"}}), {status:429,headers:{"Content-Type":"application/json"}});
+    }
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"OK"}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45)});
+    assert.equal(status.connected, true);
+    assert.equal(status.model, "gemini-2.5-flash-lite");
+    assert.deepEqual(requestedModels, ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("Gemini explains when every Lite model quota is exhausted", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({error:{status:"RESOURCE_EXHAUSTED"}}), {status:429,headers:{"Content-Type":"application/json"}});
+  try {
+    const status = await geminiStatus({GEMINI_API_KEY:"AQ.Ab" + "c".repeat(45)});
+    assert.equal(status.connected, false);
+    assert.equal(status.model, "gemini-2.5-flash-lite");
+    assert.match(status.message, /Tous les modèles Gemini Flash-Lite/);
   } finally { globalThis.fetch = previousFetch; }
 });
 
@@ -140,7 +170,7 @@ test("Gemini retries the chat in compatibility mode when the strict JSON schema 
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'```json\n{"withinScope":true,"answer":"Cette séance reste facile pour consolider ton endurance."}\n```'}]}}]}), {status:200,headers:{"Content-Type":"application/json"}});
   };
   try {
-    const result = await coach({DB:localDatabase(),GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, {id:"chat-user"}, {plan:{title:"Endurance"}}, "Pourquoi cette séance est-elle facile ?", false);
+    const result = await coach({DB:localDatabase(),GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash-lite"}, {id:"chat-user"}, {plan:{title:"Endurance"}}, "Pourquoi cette séance est-elle facile ?", false);
     assert.equal(result.advice, "Cette séance reste facile pour consolider ton endurance.");
     assert.equal(requests.length, 2);
     assert.ok(requests[0].generationConfig.responseJsonSchema);
@@ -162,7 +192,7 @@ test("Gemini personalizes every planned ride from the sporting profile without c
   };
   try {
     const data = {profile:{name:"Camille",discipline:"gravel",level:"regulier",frequency:3,duration:90,ridingPlace:"outside",availability:"weekend",equipment:["cadence","power"],terrainPreference:"hilly",intensityPreference:"progressive",nutritionEnabled:true,sessionPreference:"endurance",weeklyVolume:240,referenceMinutes:150,referenceDistance:65,referenceSpeed:24,goalMode:"target",generalGoal:"endurance",targetType:"distance",targetDescription:"Une sortie de montagne",targetValue:100,timelineMode:"weeks",planWeeks:8,deadlineDate:""},plan:{title:"Base",summary:"Base",target:{type:"distance",value:100},goalDate:"2026-02-22",weeks:[{weekNumber:1,sessions:[{id:"session-1",kind:"ride",day:"Mardi",duration:45,title:"Base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"Base",segments:[{role:"main",name:"Base",minutes:45,instruction:"Base",blocks:[]}]},{id:"session-2",kind:"ride",day:"Samedi",duration:60,title:"Sortie de base",short:"Base",focus:"Base",intensity:"Base",desc:"Base",goalNote:"Base",nutritionNote:"",segments:[{role:"main",name:"Endurance",minutes:60,instruction:"Reste facile.",blocks:[]}]}]}]}};
-    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, data);
+    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash-lite"}, data);
     assert.equal(result.plan.generatedBy, "gemini");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
     assert.equal(result.plan.weeks[0].sessions[0].title, "Cadence en terrain vallonné");
@@ -192,7 +222,7 @@ test("a Gemini outage never prevents Cadencio from returning the safe structured
   globalThis.fetch = async () => new Response(JSON.stringify({error:{status:"UNAVAILABLE"}}), {status:503,headers:{"Content-Type":"application/json"}});
   try {
     const base = {profile:{nutritionEnabled:false},plan:{title:"Programme Cadencio",summary:"Progression locale",weeks:[{weekNumber:1,sessions:[{id:"safe-1",kind:"ride",duration:45,title:"Endurance facile",focus:"Base",segments:[{role:"main",instruction:"Reste facile."}]}]}]}};
-    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"}, base);
+    const result = await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab" + "a".repeat(45),GEMINI_MODEL:"gemini-2.5-flash-lite"}, base);
     assert.equal(result.plan.generatedBy, "structured");
     assert.equal(result.plan.title, "Programme Cadencio");
     assert.equal(result.plan.weeks[0].sessions[0].duration, 45);
@@ -215,7 +245,7 @@ test("Gemini cannot repeat the same workout format inside a varied week", async 
       {id:"one",kind:"ride",duration:45,title:"Endurance",formatId:"endurance-regular",mainSummary:"25 min faciles",segments:[{role:"warmup",minutes:10},{role:"main",minutes:25},{role:"cooldown",minutes:10}]},
       {id:"two",kind:"ride",duration:45,title:"Vélocité",formatId:"cadence-fast",mainSummary:"6 × 30 s",segments:[{role:"warmup",minutes:10},{role:"main",minutes:25},{role:"cooldown",minutes:10}]}
     ]}]}};
-    const result=await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab"+"d".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"},data);
+    const result=await personalizeGeneratedPlan({GEMINI_API_KEY:"AQ.Ab"+"d".repeat(45),GEMINI_MODEL:"gemini-2.5-flash-lite"},data);
     const rides=result.plan.weeks[0].sessions;
     assert.deepEqual(rides.map(session=>session.formatId),["endurance-regular","cadence-fast"]);
     assert.equal(result.plan.aiPersonalization.personalizedSessions,1);
@@ -241,7 +271,7 @@ test("the real plan API keeps Gemini repetitions, seconds and recoveries after s
     return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({title:"Cycle varié",summary:"Des séances réellement différentes.",feasibility:"reachable",feasibilityNote:"Le volume reste progressif.",sessions})}]}}]});
   };
   try {
-    const app = harness({GEMINI_API_KEY:"AQ.Ab" + "v".repeat(45),GEMINI_MODEL:"gemini-2.5-flash"});
+    const app = harness({GEMINI_API_KEY:"AQ.Ab" + "v".repeat(45),GEMINI_MODEL:"gemini-2.5-flash-lite"});
     const user = await login(app, "varied-api@example.test");
     let current = await account(app, user.cookie);
     current.data.profile = {...current.data.profile,name:"Lou",onboardingComplete:true,level:"regulier",frequency:2,duration:45,
