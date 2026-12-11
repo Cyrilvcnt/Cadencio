@@ -60,6 +60,24 @@ test("the public homepage exposes the AdSense ownership tag", async () => {
   assert.match(html, /<meta name="google-adsense-account" content="ca-pub-6925775162095349">/);
 });
 
+test("the public hero media uses Pages static assets and preserves video byte ranges", async () => {
+  const origin = "https://cadencio.eu";
+  const path = "/media/accueil/hero.mp4";
+  const run = createHandler(() => null);
+  const request = new Request(origin + path + "?v=1", {headers: {Range: "bytes=0-63"}});
+  const env = {ASSETS: {fetch: async assetRequest => {
+    assert.equal(assetRequest, request);
+    return new Response(new Uint8Array(64), {status: 206, headers: {
+      "Content-Type": "video/mp4", "Content-Range": "bytes 0-63/1000"
+    }});
+  }}};
+  const response = await run(request, env);
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("Content-Type"), "video/mp4");
+  assert.equal(response.headers.get("Content-Range"), "bytes 0-63/1000");
+  assert.equal((await run(new Request(origin + "/media/accueil/README.md"), env)).status, 404);
+});
+
 test("public training guides are indexable and included in the sitemap", async () => {
   const files = Object.fromEntries(await Promise.all([
     "index.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html"

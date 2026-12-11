@@ -8,9 +8,11 @@ const dist = new URL("./dist/", root);
 const siteBuild = process.argv.includes("--sites");
 const entryFile = new URL("./dist/entry.js", root);
 const files = ["index.html", "app.html", "privacy.html", "guide.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html", "style.css", "landing.css", "seo.css", "workout.css", "script.js", "landing.js", "training.js", "marketing.js", "workout.js", "premium-model.js", "premium-ui.js", "rider-ui.js", "onboarding.js", "public-landing.js"];
+const heroMedia = ["media/accueil/hero.mp4", "media/accueil/hero-poster.webp"];
 await build({entryPoints:[fileURLToPath(new URL("landing.js",root))],outfile:fileURLToPath(new URL("public-landing.js",root)),bundle:true,format:"iife",platform:"browser",target:"es2020"});
 for (const file of await readdir(new URL("./assets/", root))) files.push("assets/" + file);
-const assets = Object.fromEntries(await Promise.all(files.map(async file => ["/" + file, (await readFile(new URL(file, root))).toString("base64")])));
+const bundledFiles = siteBuild ? [...files, ...heroMedia] : files;
+const assets = Object.fromEntries(await Promise.all(bundledFiles.map(async file => ["/" + file, (await readFile(new URL(file, root))).toString("base64")])));
 if (siteBuild && existsSync(new URL("./dist-source.zip", root))) {
   assets["/sources.zip"] = (await readFile(new URL("./dist-source.zip", root))).toString("base64");
 }
@@ -37,6 +39,7 @@ if (siteBuild) {
   await mkdir(pages, {recursive: true});
   await copyFile(worker, new URL("_worker.js", pages));
   await mkdir(new URL("assets/", pages), {recursive: true});
-  for (const file of files) await copyFile(new URL(file, root), new URL(file, pages));
+  await mkdir(new URL("media/accueil/", pages), {recursive: true});
+  for (const file of [...files, ...heroMedia]) await copyFile(new URL(file, root), new URL(file, pages));
 }
 console.log(siteBuild ? "Worker Sites compilé dans dist/server." : "Worker Cloudflare Pages compilé dans dist/pages.");

@@ -6,8 +6,32 @@ if (location.protocol === "file:") {
   document.querySelectorAll("[data-app-link]").forEach(link => {link.href="#lancer";});
 } else initCampaignPreferences();
 
+const heroVideo = document.querySelector("[data-hero-video]");
+const heroVideoControl = document.querySelector("[data-hero-video-control]");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+if (heroVideo && heroVideoControl && !reducedMotion.matches && !navigator.connection?.saveData) {
+  function updateVideoControl() {
+    heroVideoControl.textContent = heroVideo.paused ? "Reprendre la vidéo" : "Mettre la vidéo en pause";
+  }
+  heroVideo.addEventListener("canplay", () => { heroVideoControl.hidden = false; });
+  heroVideo.addEventListener("play", updateVideoControl);
+  heroVideo.addEventListener("pause", updateVideoControl);
+  heroVideo.addEventListener("error", () => { heroVideoControl.hidden = true; });
+  heroVideoControl.addEventListener("click", () => {
+    if (heroVideo.paused) void heroVideo.play().catch(updateVideoControl);
+    else heroVideo.pause();
+  });
+  reducedMotion.addEventListener?.("change", event => {
+    if (event.matches) heroVideo.pause();
+  });
+  heroVideo.muted = true;
+  heroVideo.src = heroVideo.dataset.heroVideo;
+  void heroVideo.play().catch(updateVideoControl);
+}
+
 const revealItems = document.querySelectorAll("[data-reveal]");
-if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+if ("IntersectionObserver" in window && !reducedMotion.matches) {
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;

@@ -14,10 +14,10 @@
   <!-- SITE_META -->
   <title>Cadencio — En selle pour ton prochain cap</title>
   <link rel="icon" href="./assets/cadencio-logo.png?v=2" type="image/png">
-  <link rel="stylesheet" href="./landing.css?v=18">
+  <link rel="stylesheet" href="./landing.css?v=19">
   <link rel="stylesheet" href="./workout.css?v=18">
   <link rel="preload" href="./assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
-  <script defer src="./public-landing.js?v=18"></script>
+  <script defer src="./public-landing.js?v=19"></script>
 </head>
 <body>
   <a class="skip-link" href="#contenu">Aller au contenu</a>
@@ -28,6 +28,7 @@
   </header>
   <main id="contenu">
     <section class="hero" aria-labelledby="hero-title">
+      <video class="hero-video" data-hero-video="./media/accueil/hero.mp4?v=1" poster="./media/accueil/hero-poster.webp?v=1" muted loop playsinline preload="none" aria-hidden="true"></video>
       <div class="hero-inner wrap">
         <div class="hero-content">
           <p class="overline">L'entraînement qui écoute le terrain</p>
@@ -36,12 +37,7 @@
           <div class="hero-actions"><a data-app-link class="button button-action" href="./inscription">Créer mon programme gratuit</a><a class="button button-ghost" href="#semaine">Voir une semaine type</a></div>
           <p class="hero-note">Premier programme gratuit <span aria-hidden="true">·</span> Sans carte bancaire</p>
         </div>
-        <div class="hero-film" aria-label="Emplacement prévu pour la future vidéo Cadencio">
-          <div class="film-top"><span>Cadencio / Film 01</span><span>Vidéo en préparation</span></div>
-          <div class="film-route" aria-hidden="true"><span></span><span></span><span></span><i></i></div>
-          <div class="film-caption"><span>Ton prochain film prendra place ici</span><strong>Route réelle. Données réelles.</strong></div>
-          <div class="film-data" aria-label="Données d'exemple"><p><span>Sortie</span><strong>1 h 24</strong></p><p><span>Dénivelé</span><strong>640 m</strong></p><p><span>Ressenti</span><strong>6/10</strong></p></div>
-        </div>
+        <button type="button" class="hero-video-control" data-hero-video-control hidden>Mettre la vidéo en pause</button>
       </div>
     </section>
     <section class="trust-strip" aria-label="Ce qui personnalise le programme"><div class="wrap">

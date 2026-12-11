@@ -10,6 +10,11 @@ const types = {
   svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2", zip: "application/zip"
 };
 
+const heroMediaTypes = new Map([
+  ["/media/accueil/hero.mp4", "video/mp4"],
+  ["/media/accueil/hero-poster.webp", "image/webp"]
+]);
+
 const headers = {
   "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; script-src 'self' https://pagead2.googlesyndication.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googlesyndication.com https://*.doubleclick.net; connect-src 'self' https://*.googlesyndication.com https://*.doubleclick.net; frame-src https://*.googlesyndication.com https://*.doubleclick.net; frame-ancestors 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff",
@@ -308,6 +313,16 @@ function publicOrigin(env) {
 
 async function staticPage(request, env, url, getAsset) {
   if (!["GET", "HEAD"].includes(request.method)) return respond(null, 405);
+  const mediaType = heroMediaTypes.get(url.pathname);
+  if (mediaType) {
+    // Pages streams the static media directly, including requests for byte ranges.
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    const media = await getAsset(url.pathname);
+    if (!media) return respond(null, 404);
+    return respond(request.method === "HEAD" ? null : media, 200, {
+      "Content-Type": mediaType, "Content-Length": String(media.byteLength), "Cache-Control": "public, max-age=3600"
+    });
+  }
   const origin = publicOrigin(env);
   const indexable = env.SITE_PUBLIC === "1" && origin;
   if (url.pathname === "/ads.txt") {
@@ -322,7 +337,10 @@ async function staticPage(request, env, url, getAsset) {
   }
   if (url.pathname === "/sitemap.xml" && indexable) {
     const publicPages = ["/", "/programme-velo-personnalise", "/entrainement-velo-debutant", "/preparer-sortie-longue-velo"];
-    const urls = publicPages.map(path => '<url><loc>' + escape(origin + path) + '</loc><lastmod>2026-12-01</lastmod></url>').join("");
+    const urls = publicPages.map(path => {
+      const lastModified = path === "/" ? "2026-12-11" : "2026-12-01";
+      return '<url><loc>' + escape(origin + path) + '</loc><lastmod>' + lastModified + '</lastmod></url>';
+    }).join("");
     return respond('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>', 200,
       {"Content-Type": "application/xml; charset=utf-8"});
   }

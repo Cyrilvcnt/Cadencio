@@ -63,8 +63,34 @@
       link.href = "#lancer";
     });
   } else initCampaignPreferences();
+  var heroVideo = document.querySelector("[data-hero-video]");
+  var heroVideoControl = document.querySelector("[data-hero-video-control]");
+  var reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  if (heroVideo && heroVideoControl && !reducedMotion.matches && !navigator.connection?.saveData) {
+    let updateVideoControl = function() {
+      heroVideoControl.textContent = heroVideo.paused ? "Reprendre la vid\xE9o" : "Mettre la vid\xE9o en pause";
+    };
+    heroVideo.addEventListener("canplay", () => {
+      heroVideoControl.hidden = false;
+    });
+    heroVideo.addEventListener("play", updateVideoControl);
+    heroVideo.addEventListener("pause", updateVideoControl);
+    heroVideo.addEventListener("error", () => {
+      heroVideoControl.hidden = true;
+    });
+    heroVideoControl.addEventListener("click", () => {
+      if (heroVideo.paused) void heroVideo.play().catch(updateVideoControl);
+      else heroVideo.pause();
+    });
+    reducedMotion.addEventListener?.("change", (event) => {
+      if (event.matches) heroVideo.pause();
+    });
+    heroVideo.muted = true;
+    heroVideo.src = heroVideo.dataset.heroVideo;
+    void heroVideo.play().catch(updateVideoControl);
+  }
   var revealItems = document.querySelectorAll("[data-reveal]");
-  if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if ("IntersectionObserver" in window && !reducedMotion.matches) {
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
