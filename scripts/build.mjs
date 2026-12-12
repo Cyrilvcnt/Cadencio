@@ -8,7 +8,8 @@ const dist = new URL("./dist/", root);
 const siteBuild = process.argv.includes("--sites");
 const entryFile = new URL("./dist/entry.js", root);
 const files = ["index.html", "app.html", "privacy.html", "guide.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html", "style.css", "landing.css", "seo.css", "workout.css", "script.js", "landing.js", "training.js", "marketing.js", "workout.js", "premium-model.js", "premium-ui.js", "rider-ui.js", "onboarding.js", "public-landing.js"];
-const heroMedia = ["media/accueil/hero.mp4", "media/accueil/hero-poster.webp"];
+const heroMedia = ["media/accueil/hero.mp4", "media/accueil/hero-poster.webp"]
+  .filter(file => existsSync(new URL(file, root)));
 await build({entryPoints:[fileURLToPath(new URL("landing.js",root))],outfile:fileURLToPath(new URL("public-landing.js",root)),bundle:true,format:"iife",platform:"browser",target:"es2020"});
 for (const file of await readdir(new URL("./assets/", root))) files.push("assets/" + file);
 const bundledFiles = siteBuild ? [...files, ...heroMedia] : files;
@@ -39,7 +40,7 @@ if (siteBuild) {
   await mkdir(pages, {recursive: true});
   await copyFile(worker, new URL("_worker.js", pages));
   await mkdir(new URL("assets/", pages), {recursive: true});
-  await mkdir(new URL("media/accueil/", pages), {recursive: true});
+  if (heroMedia.length) await mkdir(new URL("media/accueil/", pages), {recursive: true});
   for (const file of [...files, ...heroMedia]) await copyFile(new URL(file, root), new URL(file, pages));
 }
 console.log(siteBuild ? "Worker Sites compilé dans dist/server." : "Worker Cloudflare Pages compilé dans dist/pages.");

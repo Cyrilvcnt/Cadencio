@@ -78,6 +78,36 @@ test("the public hero media uses Pages static assets and preserves video byte ra
   assert.equal((await run(new Request(origin + "/media/accueil/README.md"), env)).status, 404);
 });
 
+test("the homepage uses the video only when both hero files are available", async () => {
+  const homepage = await readFile(new URL("../index.html", import.meta.url));
+  const run = createHandler(path => path === "/index.html" ? homepage : null);
+  const videoPath = "/media/accueil/hero.mp4";
+  const posterPath = "/media/accueil/hero-poster.webp";
+  const media = new Map();
+  const env = {ASSETS: {fetch: async request => {
+    assert.equal(request.method, "HEAD");
+    const headers = media.get(new URL(request.url).pathname);
+    return new Response(null, headers ? {headers} : {status: 404});
+  }}};
+  const load = async () => (await run(new Request("https://cadencio.eu/"), env)).text();
+
+  assert.match(await load(), /class="hero-film"/);
+  assert.doesNotMatch(await load(), /<video/);
+  media.set(videoPath, {"Content-Type": "video/mp4", "Content-Length": "2"});
+  media.set(posterPath, {"Content-Type": "image/webp", "Content-Length": "100", ETag: '"poster"'});
+  assert.doesNotMatch(await load(), /<video/);
+  media.set(videoPath, {"Content-Type": "video/mp4", "Content-Length": "1000", ETag: '"video"'});
+  media.delete(posterPath);
+  assert.doesNotMatch(await load(), /<video/);
+  media.set(posterPath, {"Content-Type": "image/webp", "Content-Length": "100", ETag: '"poster"'});
+
+  const html = await load();
+  assert.match(html, /class="hero hero--video"/);
+  assert.match(html, /data-hero-video="\/media\/accueil\/hero\.mp4\?v=%22video%22"/);
+  assert.match(html, /poster="\/media\/accueil\/hero-poster\.webp\?v=%22poster%22"/);
+  assert.match(html, /data-hero-video-control hidden/);
+});
+
 test("public training guides are indexable and included in the sitemap", async () => {
   const files = Object.fromEntries(await Promise.all([
     "index.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html"

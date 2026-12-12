@@ -311,6 +311,20 @@ function publicOrigin(env) {
   } catch { return ""; }
 }
 
+async function heroMediaURL(request, env, getAsset, path, minimumSize) {
+  if (!env.ASSETS) return (await getAsset(path))?.byteLength >= minimumSize ? path : "";
+
+  try {
+    const asset = await env.ASSETS.fetch(new Request(new URL(path, request.url), {method: "HEAD"}));
+    const type = asset.headers.get("Content-Type")?.split(";")[0];
+    if (!asset.ok || type !== heroMediaTypes.get(path) || Number(asset.headers.get("Content-Length")) < minimumSize) return "";
+    const etag = asset.headers.get("ETag");
+    return etag ? path + "?v=" + encodeURIComponent(etag) : path;
+  } catch {
+    return "";
+  }
+}
+
 async function staticPage(request, env, url, getAsset) {
   if (!["GET", "HEAD"].includes(request.method)) return respond(null, 405);
   const mediaType = heroMediaTypes.get(url.pathname);
@@ -377,6 +391,15 @@ async function staticPage(request, env, url, getAsset) {
     const sourceLink = env.SHOW_SOURCE_ARCHIVE === "1" && env.AUTH_MODE === "sites" && request.headers.get("oai-authenticated-user-id")
       ? '<a href="/sources/cadencio-v16.zip" download>Télécharger les sources</a>' : "";
     content = new TextDecoder().decode(content).replace("<!-- SITE_META -->", meta + social).replace("<!-- PRIVATE_SOURCE_LINK -->", sourceLink);
+  }
+  if (file === "/index.html" && request.method === "GET") {
+    const video = await heroMediaURL(request, env, getAsset, "/media/accueil/hero.mp4", 12);
+    const poster = video && await heroMediaURL(request, env, getAsset, "/media/accueil/hero-poster.webp", 20);
+    if (poster) {
+      content = content.replace('<section class="hero"', '<section class="hero hero--video"')
+        .replace("<!-- HERO_VIDEO -->", `<video class="hero-video" data-hero-video="${video}" poster="${poster}" muted loop playsinline preload="none" aria-hidden="true"></video>`)
+        .replace("<!-- HERO_VIDEO_CONTROL -->", '<button type="button" class="hero-video-control" data-hero-video-control hidden>Mettre la vidéo en pause</button>');
+    }
   }
   if (file === "/privacy.html") content = new TextDecoder().decode(content).replace("<!-- OPERATOR -->", operator(env));
   if (["css", "js"].includes(type)) options["Cache-Control"] = "public, max-age=0, must-revalidate";
