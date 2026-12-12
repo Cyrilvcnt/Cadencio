@@ -76,6 +76,8 @@ test("the public hero media uses Pages static assets and preserves video byte ra
   assert.equal(response.headers.get("Content-Type"), "video/mp4");
   assert.equal(response.headers.get("Content-Range"), "bytes 0-63/1000");
   assert.equal((await run(new Request(origin + "/media/accueil/README.md"), env)).status, 404);
+  const homepageFallback = {ASSETS: {fetch: async () => new Response("Homepage", {headers: {"Content-Type": "text/html"}})}};
+  assert.equal((await run(new Request(origin + path), homepageFallback)).status, 404);
 });
 
 test("the homepage uses the video only when both hero files are available", async () => {
@@ -86,7 +88,10 @@ test("the homepage uses the video only when both hero files are available", asyn
   const media = new Map();
   const env = {ASSETS: {fetch: async request => {
     assert.equal(request.method, "HEAD");
-    const headers = media.get(new URL(request.url).pathname);
+    const url = new URL(request.url);
+    assert.match(url.searchParams.get("check"), /^\d+$/);
+    assert.equal(request.headers.get("Cache-Control"), "no-cache");
+    const headers = media.get(url.pathname);
     return new Response(null, headers ? {headers} : {status: 404});
   }}};
   const load = async () => (await run(new Request("https://cadencio.eu/"), env)).text();

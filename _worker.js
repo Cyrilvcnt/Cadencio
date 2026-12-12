@@ -2365,7 +2365,9 @@ function publicOrigin(env) {
 async function heroMediaURL(request, env, getAsset, path, minimumSize) {
   if (!env.ASSETS) return (await getAsset(path))?.byteLength >= minimumSize ? path : "";
   try {
-    const asset = await env.ASSETS.fetch(new Request(new URL(path, request.url), { method: "HEAD" }));
+    const assetURL = new URL(path, request.url);
+    assetURL.searchParams.set("check", String(Math.floor(Date.now() / 6e4)));
+    const asset = await env.ASSETS.fetch(new Request(assetURL, { method: "HEAD", headers: { "Cache-Control": "no-cache" } }));
     const type = asset.headers.get("Content-Type")?.split(";")[0];
     if (!asset.ok || type !== heroMediaTypes.get(path) || Number(asset.headers.get("Content-Length")) < minimumSize) return "";
     const etag = asset.headers.get("ETag");
@@ -2378,7 +2380,11 @@ async function staticPage(request, env, url, getAsset) {
   if (!["GET", "HEAD"].includes(request.method)) return respond(null, 405);
   const mediaType = heroMediaTypes.get(url.pathname);
   if (mediaType) {
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    if (env.ASSETS) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.ok && asset.headers.get("Content-Type")?.split(";")[0] !== mediaType) return respond(null, 404);
+      return asset;
+    }
     const media = await getAsset(url.pathname);
     if (!media) return respond(null, 404);
     return respond(request.method === "HEAD" ? null : media, 200, {
