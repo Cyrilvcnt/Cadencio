@@ -357,9 +357,9 @@ async function staticPage(request, env, url, getAsset) {
       200, {"Content-Type": "text/plain; charset=utf-8"});
   }
   if (url.pathname === "/sitemap.xml" && indexable) {
-    const publicPages = ["/", "/programme-velo-personnalise", "/entrainement-velo-debutant", "/preparer-sortie-longue-velo"];
+    const publicPages = ["/", "/programme-velo-personnalise", "/entrainement-velo-debutant", "/preparer-sortie-longue-velo", "/a-propos", "/contact"];
     const urls = publicPages.map(path => {
-      const lastModified = path === "/" ? "2026-12-11" : "2026-12-01";
+      const lastModified = "2026-12-15";
       return '<url><loc>' + escape(origin + path) + '</loc><lastmod>' + lastModified + '</lastmod></url>';
     }).join("");
     return respond('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>', 200,
@@ -373,6 +373,8 @@ async function staticPage(request, env, url, getAsset) {
     }) : respond(null, 404);
   }
   const publicRoutes = new Map([
+    ["/a-propos", "/a-propos.html"],
+    ["/contact", "/contact.html"],
     ["/programme-velo-personnalise", "/programme-velo-personnalise.html"],
     ["/entrainement-velo-debutant", "/entrainement-velo-debutant.html"],
     ["/preparer-sortie-longue-velo", "/preparer-sortie-longue-velo.html"]
@@ -380,13 +382,15 @@ async function staticPage(request, env, url, getAsset) {
   const file = url.pathname === "/" ? "/index.html" : appPaths.has(url.pathname) ? "/app.html"
     : url.pathname === "/confidentialite" ? "/privacy.html" : url.pathname === "/guide" ? "/guide.html"
     : publicRoutes.get(url.pathname) || url.pathname;
-  if (!/^\/(?:index\.html|app\.html|privacy\.html|guide\.html|programme-velo-personnalise\.html|entrainement-velo-debutant\.html|preparer-sortie-longue-velo\.html|(?:landing|seo|style|workout)\.css|(?:landing|public-landing|script|training|marketing|workout|premium-model|premium-ui|rider-ui|onboarding)\.js|assets\/[a-zA-Z0-9.\-]+)$/.test(file)) return respond("Page introuvable", 404);
+  if (!/^\/(?:index\.html|app\.html|privacy\.html|guide\.html|a-propos\.html|contact\.html|programme-velo-personnalise\.html|entrainement-velo-debutant\.html|preparer-sortie-longue-velo\.html|(?:landing|seo|style|workout)\.css|(?:landing|public-landing|script|training|marketing|workout|premium-model|premium-ui|rider-ui|onboarding)\.js|assets\/[a-zA-Z0-9.\-]+)$/.test(file)) return respond("Page introuvable", 404);
   let content = await getAsset(file);
   if (!content) return respond("Page introuvable", 404);
   const type = file.split(".").at(-1);
   const options = {"Content-Type": types[type] || "application/octet-stream"};
   const canonicalPaths = new Map([
     ["/index.html", "/"],
+    ["/a-propos.html", "/a-propos"],
+    ["/contact.html", "/contact"],
     ["/programme-velo-personnalise.html", "/programme-velo-personnalise"],
     ["/entrainement-velo-debutant.html", "/entrainement-velo-debutant"],
     ["/preparer-sortie-longue-velo.html", "/preparer-sortie-longue-velo"]
@@ -409,6 +413,13 @@ async function staticPage(request, env, url, getAsset) {
     }
   }
   if (file === "/privacy.html") content = new TextDecoder().decode(content).replace("<!-- OPERATOR -->", operator(env));
+  if (file === "/contact.html") {
+    const email = text(env.PUBLIC_CONTACT_EMAIL || "contact@cadencio.eu", 254);
+    const contact = /^\S+@\S+\.\S+$/.test(email)
+      ? 'écris à <a href="mailto:' + escape(email) + '">' + escape(email) + '</a>'
+      : 'consulte les coordonnées du responsable sur la page de confidentialité';
+    content = content.replace("<!-- CONTACT_EMAIL -->", contact);
+  }
   if (["css", "js"].includes(type)) options["Cache-Control"] = "public, max-age=0, must-revalidate";
   else if (type !== "html") options["Cache-Control"] = "public, max-age=3600";
   return respond(request.method === "HEAD" ? null : content, 200, options);

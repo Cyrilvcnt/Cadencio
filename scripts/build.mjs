@@ -7,7 +7,7 @@ const root = new URL("../", import.meta.url);
 const dist = new URL("./dist/", root);
 const siteBuild = process.argv.includes("--sites");
 const entryFile = new URL("./dist/entry.js", root);
-const files = ["index.html", "app.html", "privacy.html", "guide.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html", "style.css", "landing.css", "seo.css", "workout.css", "script.js", "landing.js", "training.js", "marketing.js", "workout.js", "premium-model.js", "premium-ui.js", "rider-ui.js", "onboarding.js", "public-landing.js"];
+const files = ["index.html", "app.html", "privacy.html", "guide.html", "a-propos.html", "contact.html", "programme-velo-personnalise.html", "entrainement-velo-debutant.html", "preparer-sortie-longue-velo.html", "style.css", "landing.css", "seo.css", "workout.css", "script.js", "landing.js", "training.js", "marketing.js", "workout.js", "premium-model.js", "premium-ui.js", "rider-ui.js", "onboarding.js", "public-landing.js"];
 const heroMedia = ["media/accueil/hero.mp4", "media/accueil/hero-poster.webp"]
   .filter(file => existsSync(new URL(file, root)));
 await build({entryPoints:[fileURLToPath(new URL("landing.js",root))],outfile:fileURLToPath(new URL("public-landing.js",root)),bundle:true,format:"iife",platform:"browser",target:"es2020"});
