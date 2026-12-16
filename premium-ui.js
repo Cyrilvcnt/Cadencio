@@ -9,7 +9,7 @@ const signed = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 0, signDis
 const todayKey = () => parisDate();
 const dayText = (date, formatter = fullDate) => formatter.format(new Date(date + "T12:00:00Z"));
 
-export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
+export function createPremiumWorkspace({getState, getSessions, saveSchedule, onCalendarContent}) {
   const id = name => document.getElementById(name);
   const allTabs = [...document.querySelectorAll("[data-premium-tab]")];
   const calendarSelect = id("calendar-session");
@@ -88,10 +88,12 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
       if (!byDate.has(date)) byDate.set(date,[]);
       byDate.get(date).push(activity);
     }
+    let hasRidesInView = false;
     id("calendar-grid").innerHTML = Array.from({length: days}, (_, index) => {
       const date = shiftDay(first, index);
       const rides = scheduled.filter(session => scheduledDate(schedule, session.id) === date);
       const recorded = byDate.get(date) || [];
+      if (rides.length || recorded.length) hasRidesInView = true;
       const goals = getState().goals.filter(g=>g.deadline===date);
       const parts=rides.map(session => `<button class="calendar-event" type="button" data-open-session="${escapeHtml(session.id)}">${escapeHtml(session.title)}<span>${session.duration} min · ${done.has(session.id)?"Réalisée":plan.missed?.includes(session.id)?"Non réalisée":plan.moved?.includes(session.id)?"Déplacée":"Prévue"} · ${escapeHtml(session.intensity || "Vélo")}</span></button>`);
       parts.push(...recorded.map(a=>`<button type="button" class="calendar-event ride-record" data-edit-activity="${escapeHtml(a.id)}">${escapeHtml(a.title)}<span>Sortie enregistrée · ${a.duration} min</span></button>`));
@@ -108,6 +110,7 @@ export function createPremiumWorkspace({getState, getSessions, saveSchedule}) {
         <time class="day-title" datetime="${date}"${date === today ? ' aria-current="date"' : ""}>${escapeHtml(dayText(date, dayLabel))}</time>
         <div class="calendar-events">${items}${place}</div></div>`;
     }).join("");
+    onCalendarContent?.(hasRidesInView);
   }
 
   async function changeCalendar(date) {

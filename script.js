@@ -2,7 +2,7 @@ import {installOnboarding} from "./onboarding.js?v=19";
 import {renderWeek, renderArchives, installStrava} from "./rider-ui.js?v=19";
 import {feedbackText, getObjectiveTitle as objectiveTitle, parisDate, refreshProgram} from "./training.js?v=19";
 import {getCampaign} from "./marketing.js?v=19";
-import {createPremiumWorkspace} from "./premium-ui.js?v=20";
+import {createPremiumWorkspace} from "./premium-ui.js?v=21";
 import {scheduledDate} from "./premium-model.js?v=19";
 import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
 
@@ -221,6 +221,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     for (const layer of document.querySelectorAll(".app-shell, .auth-screen")) layer.inert = false;
     if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
     modalReturnFocus = null;
+    queueMicrotask(initializeActiveAdsenseZone);
   }
 
   function showModal(title, text, confirmLabel = null, action = null) {
@@ -343,7 +344,6 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     }
     window.scrollTo({top: 0});
     renderPage(page);
-    renderPageAdvertisement(page);
   }
 
   function getAllSessions() {
@@ -566,37 +566,69 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     return adsenseScriptPromise;
   }
 
-  function initializeAdsenseZone(container, fallback = null) {
-    if (!container || container.dataset.adsenseState) return;
-    container.dataset.adsenseState = "loading";
-    const advertisement = document.createElement("ins");
-    advertisement.className = "adsbygoogle";
-    advertisement.style.display = "block";
-    advertisement.dataset.adClient = adsense.client;
-    advertisement.dataset.adSlot = adsense.slot;
-    advertisement.dataset.adFormat = "auto";
-    advertisement.dataset.fullWidthResponsive = "true";
-    container.replaceChildren(advertisement);
-    void loadAdsenseScript().then(() => {
-      (window.adsbygoogle = window.adsbygoogle || []).push({});
-      container.dataset.adsenseState = "ready";
-    }).catch(() => {
-      container.dataset.adsenseState = "error";
-      container.hidden = true;
-      const secondary = container.closest(".secondary-ad-banner");
-      if (secondary) secondary.hidden = true;
-      if (fallback) fallback.hidden = false;
-    });
+  function canRequestAd(container) {
+    return adsense && !sponsor && !state.premium && !document.hidden
+      && document.body.classList.contains("app-ready")
+      && container.closest(".page.active") && !container.closest("[hidden], [inert]")
+      && !document.querySelector("dialog[open]");
   }
 
-  function renderPageAdvertisement(page) {
-    if (page === "dashboard") return;
-    const banner = document.querySelector(`[data-ad-placement="${page}"]`);
-    if (!banner) return;
-    const eligible = !state.premium && !sponsor && Boolean(adsense);
-    banner.hidden = !eligible;
-    if (eligible) initializeAdsenseZone(banner.querySelector("[data-adsense-zone]"));
+  async function initializeAdsenseZone(container) {
+    if (container.dataset.adsenseState || !canRequestAd(container)) return;
+    container.dataset.adsenseState = "loading";
+    try {
+      await loadAdsenseScript();
+      // Pendant le chargement, le cycliste peut changer de page ou filtrer la dernière sortie.
+      if (!canRequestAd(container)) {
+        delete container.dataset.adsenseState;
+        return;
+      }
+      const advertisement = document.createElement("ins");
+      advertisement.className = "adsbygoogle";
+      advertisement.style.display = "block";
+      advertisement.dataset.adClient = adsense.client;
+      advertisement.dataset.adSlot = adsense.slot;
+      advertisement.dataset.adFormat = "auto";
+      advertisement.dataset.fullWidthResponsive = "true";
+      container.replaceChildren(advertisement);
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+      container.dataset.adsenseState = "ready";
+    } catch {
+      container.dataset.adsenseState = "error";
+      container.replaceChildren();
+      container.hidden = true;
+      const banner = container.closest("[data-ad-placement]");
+      const fallback = banner.querySelector("#ad-placeholder");
+      if (fallback) fallback.hidden = Boolean(sponsor) || state.premium;
+      else banner.hidden = true;
+    }
   }
+
+  function renderPageAdvertisement(page, hasContent) {
+    const banner = document.querySelector(`[data-ad-placement="${page}"]`);
+    const zone = banner.querySelector("[data-adsense-zone]");
+    const useGoogle = Boolean(adsense) && !sponsor && zone.dataset.adsenseState !== "error";
+    const dashboard = page === "dashboard";
+    banner.hidden = !hasContent || state.premium || (!dashboard && !useGoogle);
+    zone.hidden = !useGoogle;
+    if (dashboard) {
+      document.getElementById("sponsor-ad").hidden = !sponsor;
+      document.getElementById("ad-placeholder").hidden = Boolean(sponsor) || useGoogle;
+      if (sponsor && !state.premium && hasContent) {
+        document.getElementById("sponsor-name").textContent = sponsor.name;
+        document.getElementById("sponsor-description").textContent = sponsor.description;
+        document.getElementById("sponsor-link").href = sponsor.url;
+      }
+    }
+    if (!banner.hidden && useGoogle) void initializeAdsenseZone(zone);
+  }
+
+  function initializeActiveAdsenseZone() {
+    const zone = document.querySelector(".page.active [data-adsense-zone]");
+    if (zone) void initializeAdsenseZone(zone);
+  }
+  document.addEventListener("visibilitychange", initializeActiveAdsenseZone);
+  document.addEventListener("close", initializeActiveAdsenseZone, true);
 
   function renderIdentity() {
     const name = state.profile.name || "Ton prénom";
@@ -620,22 +652,6 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
       : state.premium ? (billingMode === "test" ? "Abonnement de test actif" : "Abonnement Premium actif") : "";
     document.getElementById("premium-intro").hidden = state.premium;
     document.getElementById("premium-workspace").hidden = !state.premium;
-    const sponsorBanner = document.getElementById("free-ad-banner");
-    const directSponsor = document.getElementById("sponsor-ad");
-    const adsenseBox = document.getElementById("adsense-ad");
-    const placeholder = document.getElementById("ad-placeholder");
-    const secondaryAds = document.querySelectorAll(".secondary-ad-banner");
-    sponsorBanner.hidden = state.premium;
-    directSponsor.hidden = !sponsor || state.premium;
-    adsenseBox.hidden = Boolean(sponsor) || !adsense || state.premium;
-    placeholder.hidden = Boolean(sponsor) || Boolean(adsense) || state.premium;
-    if (state.premium || sponsor || !adsense) secondaryAds.forEach(banner => { banner.hidden = true; });
-    if (sponsor && !state.premium) {
-      document.getElementById("sponsor-name").textContent = sponsor.name;
-      document.getElementById("sponsor-description").textContent = sponsor.description;
-      document.getElementById("sponsor-link").href = sponsor.url;
-    }
-    if (!sponsor && adsense && !state.premium) initializeAdsenseZone(adsenseBox, placeholder);
     const checkout = document.getElementById("activate-premium");
     checkout.disabled = billingMode === "off" || state.premium;
     checkout.textContent = state.premium ? "Premium actif" : billingMode === "test"
@@ -714,6 +730,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
       ? activities.map(item => `<div class="recent-activity-mini"><div class="recent-activity-dot" aria-hidden="true">✓</div><div class="session-info"><strong>${escapeHtml(item.title)}</strong><small>${shortDay(parisDate(new Date(item.date)))} · ${formatDistance(item.distance)} · ${formatSpeed(item.averageSpeed)}</small></div></div>`).join("")
       : '<div class="empty-note">Tes sorties apparaîtront ici après leur enregistrement.</div>';
     renderGoals();
+    renderPageAdvertisement("dashboard", allRides.length > 0 || activities.length > 0);
   }
 
 
@@ -811,6 +828,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
       weekSelect.innerHTML = "";
       weekSelect.disabled = true;
       document.getElementById("programme-list").innerHTML = `<div class="programme-empty"><h3>Pas encore de programme</h3><p>Choisis un objectif, tes créneaux et le temps que tu peux consacrer à tes sorties.</p><button class="btn" type="button" data-page="builder">Créer mon programme</button></div>`;
+      renderPageAdvertisement("programme", false);
       return;
     }
     weekSelect.disabled = false;
@@ -862,6 +880,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     const revealUntil = new Date(Date.parse(parisDate() + "T00:00:00Z") + 7 * 86_400_000).toISOString().slice(0, 10);
     const progressivelyLocked = !state.premium && selectedWeek.weekNumber > 1
       && Boolean(selectedWeek.startDate && selectedWeek.startDate > revealUntil);
+    renderPageAdvertisement("programme", !progressivelyLocked && selectedWeek.sessions.length > 0);
     if (progressivelyLocked) {
       const unlockDay = new Date(Date.parse(selectedWeek.startDate + "T00:00:00Z") - 7 * 86_400_000).toISOString().slice(0, 10);
       container.innerHTML = `<div class="programme-week-lock"><span class="ai-badge">Semaine planifiée</span><h3>Cette semaine se dévoilera le ${escapeHtml(shortDay(unlockDay))}</h3><p>Ton programme gratuit avance semaine après semaine. Premium affiche immédiatement tout le cycle et permet de demander des modifications à Gemini.</p><button class="btn outline small" type="button" data-page="premium">Voir l’accès complet</button></div>`;
@@ -960,8 +979,9 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     `).join("");
 
     const chart=document.getElementById("progress-chart");
-    chart.classList.toggle("no-data", !weeks.some(w=>w.count));
-    if (!weeks.some(w=>w.count)) chart.innerHTML='<p class="empty-note">Aucune sortie enregistrée sur cette période. <button type="button" class="text-link" data-add-activity>Ajouter une sortie</button></p>';
+    const hasRides = weeks.some(week => week.count > 0);
+    chart.classList.toggle("no-data", !hasRides);
+    if (!hasRides) chart.innerHTML='<p class="empty-note">Aucune sortie enregistrée sur cette période. <button type="button" class="text-link" data-add-activity>Ajouter une sortie</button></p>';
     const recent = recentCompleted();
 
     document.getElementById("progress-summary").innerHTML = `
@@ -993,6 +1013,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
       `${state.completed.length} activité${state.completed.length > 1 ? "s" : ""}`;
 
     document.getElementById("chart-range").textContent = chartWeeks + " semaines · minutes";
+    renderPageAdvertisement("progression", hasRides);
   }
 
   function activityCardMarkup(item) {
@@ -1052,6 +1073,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     locked.textContent = state.premium
       ? `${older} activité(s) plus ancienne(s) que 12 mois restent conservées dans ton compte et restent disponibles dans ta sauvegarde.`
       : `${older} activité(s) plus ancienne(s) que 1 mois sont conservées dans ton compte. Premium affiche jusqu’à 12 mois d’historique.`;
+    renderPageAdvertisement("activites", visible.length > 0);
   }
 
   function renderPremiumMetrics() {
@@ -1207,8 +1229,6 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
     renderPremiumMetrics();
     premiumWorkspace.render();
     renderProfile();
-    const activePage = document.querySelector(".page.active")?.id.replace("page-", "");
-    if (activePage) renderPageAdvertisement(activePage);
   }
 
   // ---------------------------------------------------------------------------
@@ -2182,6 +2202,7 @@ import {escapeHtml, renderWorkout, workoutMainSummary} from "./workout.js?v=20";
   const premiumWorkspace = createPremiumWorkspace({
     getState: () => state,
     getSessions: getAllSessions,
+    onCalendarContent: hasRides => renderPageAdvertisement("calendrier", hasRides),
     async saveSchedule(sessionId, date) {
       if (!await syncAccountData()) throw new Error("Enregistre tes modifications en attente.");
       try {
